@@ -432,7 +432,7 @@ systeminfo () {
     return 1
   fi
   # note: lo0 and ppp interfaces are filtered
-  interfaces=$(printf '%s\n' "$interfaces" | awk '$1 != "lo" && $1 != "lo0" && $1 !~ /^ppp/ { print "* " $0 }')
+  interfaces=$(printf '%s\n' "$interfaces" | awk '$1 != "lo" && $1 != "lo0" && $1 != "visp0" && $1 !~ /^ppp/ { print "* " $0 }')
   sendtty "$interfaces\n"
 
   sendtty "\nCurrent Modem Settings:\n"
