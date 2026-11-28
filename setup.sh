@@ -54,6 +54,7 @@ check_dependencies() {
     for entry in python3:python3 pigpiod:pigpio pppd:ppp git:git \
                  nft:nftables xxd:xxd stty:coreutils sysctl:procps \
                  /usr/lib/cni/host-local:containernetworking-plugins \
+                 /usr/sbin/dnsmasq:dnsmasq-base \
                  tc:iproute2 jq:jq wpa_cli:wpasupplicant; do
         program=${entry%%:*}
         package=${entry#*:}
@@ -209,6 +210,7 @@ configure_vmodem() {
     ln -sfn "$APP_DIR/etc/systemd/vmodem@.service" "${systemd_dir}/vmodem@.service"
     ln -sfn "$APP_DIR/etc/systemd/vmodem-network.service" "${systemd_dir}/vmodem-network.service"
     ln -sfn "$APP_DIR/etc/systemd/vmodem-soundd.service" "${systemd_dir}/vmodem-soundd.service"
+    ln -sfn "$APP_DIR/etc/systemd/vmodem-dns@.service" "${systemd_dir}/vmodem-dns@.service"
     ln -sfn "$APP_DIR/etc/udev/99-vmodem.rules" "${udev_rules_dir}/99-vmodem.rules"
 
     # Register independent PPP hooks before triggering any existing adapters.

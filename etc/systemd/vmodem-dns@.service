@@ -1,0 +1,21 @@
+# TPC-VModem - VISP DNS service template
+# Gianpaolo Del Matto (THE PHINTAGE COLLECTOR), 2026
+#
+# Instances:
+#   vmodem-dns@dnsresolver.service - regular DNS resolution
+#   vmodem-dns@dnsproxy.service    - dnsproxy for the transparent proxy mode
+#
+# License: Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+# https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+[Unit]
+Description=VModem DNS Service (%i)
+After=vmodem-network.service
+PartOf=vmodem-network.service
+ConditionPathExists=/sys/class/net/visp0
+
+[Service]
+Type=exec
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --pid-file= --conf-file=/opt/vmodem/etc/dnsmasq/%i.conf
+Restart=on-failure
+LogNamespace=vmodem

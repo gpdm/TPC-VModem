@@ -116,14 +116,17 @@ Currently, the following services are registered:
 
 | Address | Service | Description |
 |---------|---------|-------------|
-| 100.64.255.53/32 | Synthetic DNS (UDP/53) | Returns the `http proxy` address for all IPv4 hostname queries, except for `www.visp.net`, which maps to the `http server` address |
-| 100.64.255.80/32 | HTTP proxy (TCP/80) | Proxies all HTTP traffic transparently to `wayback.protoweb.org:7851` |
-| 100.64.255.180/32 | HTTP server (TCP/80) | Provides the vISP landing web page |
+| 100.64.255.53/32 | DNS resolver (UDP+TCP/53) | Regular DNS resolution through the system's upstream resolvers, plus local vISP hostname records |
+| 100.64.255.153/32 | DNS proxy (UDP+TCP/53) | Returns the `http proxy` address for all IPv4 hostname queries, except local vISP records and configured exemptions |
+| 100.64.255.180/32 | HTTP proxy (TCP/80) | Proxies all HTTP traffic transparently to `wayback.protoweb.org:7851` |
+| 100.64.255.80/32 | HTTP server (TCP/80) | Provides the vISP landing web page |
 
+Both DNS services are independent `dnsmasq` instances (`vmodem-dns@dnsresolver` and `vmodem-dns@dnsproxy`), started and stopped together with the shared network service. They share the local hostname records in `/opt/vmodem/etc/dnsmasq/hosts`. The local DNS resolver is available to all subscribers, regardless of their transparent proxy setting.
 
 3proxy packages support arm64, ARMv7-or-newer armhf, and amd64. On unsupported
 platforms, such as the original ARMv6 Raspberry Pi, setup skips 3proxy.
-The features as described above may therefore be unavailable on some systems.
+The HTTP proxy and web server may therefore be unavailable on some systems;
+local DNS resolution remains available either way.
 
 #### Transparent HTTP Proxy
 
@@ -131,13 +134,13 @@ Now, what if your browser doesn't support HTTP proxies?
 
 TPC-VModem uses [3proxy](https://3proxy.org/) to provide transparent access to [ProtoWeb](https://protoweb.org/), without having to configure a proxy in the browser.
 
-Enable *Transparent DNS/HTTP Proxy* in the PPP configuration menu for the respective modem. On the next dial, the client is offered our synthetic DNS server, which resolves IPv4 hostname queries to `100.64.255.80`, except `www.visp.test`, which resolves to the local web server at `100.64.255.180`. UDP DNS and external TCP port 80 traffic from that client are also redirected to the respective VISP services.
+Enable *Transparent DNS/HTTP Proxy* in the PPP configuration menu for the respective modem. On the next dial, the client is offered the DNS proxy at `100.64.255.153`, which resolves IPv4 hostname queries to `100.64.255.180`, except local vISP records such as `www.visp.test`, and the exemptions listed in `/opt/vmodem/etc/dnsmasq/exemptions.conf`, which resolve normally. DNS and external TCP port 80 traffic from that client are also redirected to the respective VISP services; HTTP destinations listed in `/opt/vmodem/etc/nftables/proxy_exempt.nft` are exempt from the HTTP redirection.
 
 The HTTP proxy forwards requests to `wayback.protoweb.org:7851` by default.
 
-Please note that the browser needs to send an HTTP `Host` header. Native FTP and HTTPS are not handled by the transparent proxy, and may not work with synthetic DNS.
+Please note that the browser needs to send an HTTP `Host` header. Native FTP and HTTPS are not handled by the transparent proxy, and may not work with the DNS proxy.
 
-The option is disabled by default. If 3proxy is not running when a call is established, TPC-VModem uses the regular DNS settings instead.
+The option is disabled by default. If the DNS proxy or 3proxy is not running when a call is established, TPC-VModem falls back to the local DNS resolver at `100.64.255.53`, or to the regular DNS settings if that is unavailable too.
 
 3proxy is installed on arm64, armhf (ARMv7 or newer) and amd64 systems. On unsupported platforms, including the original Raspberry Pi 1, setup skips 3proxy, but the modem itself remains usable.
 
@@ -410,7 +413,7 @@ Enter your selection:
 | Statistics Interval | How often the statistics are printed, in seconds. |
 | LCP Echo Interval | Time between PPP LCP echo requests. `0` disables them. |
 | LCP Echo Failures | Number of unanswered LCP echoes before the connection is considered lost. |
-| Primary / Secondary DNS | DNS server addresses offered to the connected computer. |
+| Primary / Secondary DNS | DNS server addresses offered to the connected computer when no local vISP DNS service is active. |
 | Modem Control (DCD) | Uses modem control signals with `pppd`, or local mode when disabled. |
 
 ## Debugging
