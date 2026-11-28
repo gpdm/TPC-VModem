@@ -7,6 +7,9 @@ table ip visp {
         type ipv4_addr
     }
 
+    # include permanent proxy excemptions
+    include "/opt/vmodem/etc/nftables/proxy_exempt.nft"
+
     chain input {
         type filter hook input priority filter; policy accept;
 
@@ -41,9 +44,11 @@ table ip visp {
             udp dport 53 dnat to 100.64.255.53:53
 
         # force redirect all http traffic in transparent proxy mode
-        # unless destinations are RFC1918, or our VISP network
+        # unless destinations are RFC1918, the subscriber and VISP networks,
+        # or anything on the permanent excemption list
         iifname "ppp*" ip saddr @proxy_clients \
-            ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.255.0/24 } \
+            ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.254.0/24, 100.64.255.0/24 } \
+            ip daddr != @proxy_exempt \
             tcp dport 80 dnat to 100.64.255.80:80
     }
 }
