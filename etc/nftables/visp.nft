@@ -10,10 +10,16 @@ table ip visp {
     chain input {
         type filter hook input priority filter; policy accept;
 
+        # be permissive for loopback traffic
         ip daddr 100.64.255.0/24 iifname "lo" accept
+
+        # permit only selected protocols 
+        iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.0/24 ip protocol icmp accept
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.53 udp dport 53 accept
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.80 tcp dport 80 accept
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.180 tcp dport 80 accept
+
+	# drop everything else
         ip daddr 100.64.255.0/24 drop
     }
 
@@ -29,10 +35,15 @@ table ip visp {
     chain prerouting {
         type nat hook prerouting priority dstnat; policy accept;
 
+        # force redirect all dns traffic in transparent proxy mode
+        # this is mandatory to override resolved IPs for proxied destinations
         iifname "ppp*" ip saddr @proxy_clients \
             udp dport 53 dnat to 100.64.255.53:53
 
+        # force redirect all http traffic in transparent proxy mode
+        # unless destinations are RFC1918, or our VISP network
         iifname "ppp*" ip saddr @proxy_clients \
-            ip daddr != 100.64.255.0/24 tcp dport 80 dnat to 100.64.255.80:80
+            ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.255.0/24 } \
+            tcp dport 80 dnat to 100.64.255.80:80
     }
 }
