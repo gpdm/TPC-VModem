@@ -7,8 +7,12 @@ table ip visp {
         type ipv4_addr
     }
 
-    # include permanent proxy excemptions
-    include "/opt/vmodem/etc/nftables/proxy_exempt.nft"
+    # Permanent proxy exemptions. The elements are loaded separately and
+    # tolerantly from proxy_exempt.nft, because nft resolves its hostnames
+    # at load time and DNS failures must not block the firewall setup.
+    set proxy_exempt {
+        type ipv4_addr
+    }
 
     chain input {
         type filter hook input priority filter; policy accept;

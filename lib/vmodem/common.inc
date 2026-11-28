@@ -13,14 +13,13 @@ declare -A config_builtin=(
   [modem_profile]=V34BIS [option_proxyarp]=0 [option_dnsproxy]=0 [option_modem_control]=1
   [option_debug]=0 [option_tcstatus]=1 [tc_status_interval]=60
   [lcp_echo_interval]=10 [lcp_echo_failure]=3
-  [dns_primary]=9.9.9.9 [dns_secondary]=149.112.112.112
   [dialtone_time]=2 [linenoise_time]=4 [ringback_cycles]=2 [ringback_pause]=3
   [audio_socket]=/run/vmodem/sound.sock [speaker_mode_reset_default]=1
 )
 config_port_keys=(baud modem_profile option_proxyarp option_dnsproxy option_modem_control
   option_debug option_tcstatus tc_status_interval lcp_echo_interval lcp_echo_failure)
 config_keys=(echoser_reset_default resultverbose_reset_default TERM "${config_port_keys[@]}"
-  dns_primary dns_secondary dialtone_time linenoise_time ringback_cycles
+  dialtone_time linenoise_time ringback_cycles
   ringback_pause audio_socket speaker_mode_reset_default)
 config_modem_profiles=(
   'V21|V.21|300|300|9600'
@@ -113,10 +112,6 @@ config_validate() {
     validate_uint "${_vc_check[ringback_cycles]}" 1 20 &&
     validate_uint "${_vc_check[ringback_pause]}" 0 30 || {
       config_error 'Invalid interval, duration or ringback setting.'; return 1;
-    }
-  validate_ipv4 "${_vc_check[dns_primary]}" &&
-    validate_ipv4 "${_vc_check[dns_secondary]}" || {
-      config_error 'Invalid DNS address.'; return 1;
     }
   [[ -n "${_vc_check[TERM]}" && "${_vc_check[audio_socket]}" == /* ]] || {
     config_error 'Terminal type must be nonempty and audio socket must be absolute.'; return 1;
@@ -315,9 +310,7 @@ setup_ppp_menu() {
   local -A edited=()
   local -n current="config_$scope"
   if [[ "$scope" == global ]]; then
-    heading='Global LCP, PPP & IP defaults'
-    keys+=(dns_primary dns_secondary)
-    labels+=('Primary DNS' 'Secondary DNS')
+    heading='Global LCP, PPP defaults'
   fi
   for key in "${keys[@]}"; do edited["$key"]=${current[$key]}; done
   while true; do
@@ -333,22 +326,23 @@ setup_ppp_menu() {
     fi
     key=${keys[10#$selection-1]}
     case "$key" in
+      option_dnsproxy)
+        # Transparent proxy mode requires 3proxy, which is unavailable
+        # on some platforms, such as ARMv6.
+        if [[ "${edited[$key]}" == 0 ]] && ! systemctl cat 3proxy.service >/dev/null 2>&1; then
+          sendtty "ERROR: 3proxy is not installed; transparent proxy mode is unavailable on this system.\n"
+        else
+          edited["$key"]=$((1 - edited[$key]))
+        fi
+        ;;
       option_*) edited["$key"]=$((1 - edited[$key])) ;;
       *)
         setup_prompt input "Enter new value: " || return 1
-        case "$key" in
-          dns_*)
-            if validate_ipv4 "$input"; then edited["$key"]=$input
-            else sendtty "Invalid IPv4 address.\n"; fi
-            ;;
-          *)
-            local min=0 max=3600
-            [[ "$key" == tc_status_interval ]] && min=1
-            [[ "$key" == lcp_echo_failure ]] && max=100
-            if validate_uint "$input" "$min" "$max"; then edited["$key"]=$((10#$input))
-            else sendtty "Invalid value; expected $min..$max.\n"; fi
-            ;;
-        esac
+        local min=0 max=3600
+        [[ "$key" == tc_status_interval ]] && min=1
+        [[ "$key" == lcp_echo_failure ]] && max=100
+        if validate_uint "$input" "$min" "$max"; then edited["$key"]=$((10#$input))
+        else sendtty "Invalid value; expected $min..$max.\n"; fi
         ;;
     esac
   done

@@ -2,3 +2,4 @@
 # Shared by the DNS resolver and the DNS proxy instances.
 
 100.64.255.80 www.visp.test
+100.64.255.80 visp.test

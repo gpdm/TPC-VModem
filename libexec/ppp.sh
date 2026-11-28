@@ -17,7 +17,9 @@
 #
 # Note on PPPD settings:
 # - Make sure the noauth option is set (instead of auth)
-# - Make sure DNS servers are defined (add ms-dns 1.2.3.4 twice)
+# - DNS servers are advertised from the vISP infrastructure
+#   (ms-dns is set to the DNS resolver, or the DNS proxy in
+#   transparent proxy mode)
 #
 
 # PPP record stream
@@ -119,36 +121,18 @@ pppd_debug=
 [[ "${option_proxyarp:-0}" == 1 ]] && pppd_proxyarp=proxyarp
 [[ "${option_debug:-0}" == 1 ]] && pppd_debug=debug
 
-# Resolve this session's DNS settings without changing the configured values.
-# Local DNS services are preferred when available. The transparent proxy
-# additionally requires both the DNS proxy instance and 3proxy; otherwise
-# the session falls back to regular resolution.
-session_dns_primary=$dns_primary
-session_dns_secondary=$dns_secondary
-session_dnsproxy=0
+# Advertise the vISP DNS service for this session. The DNS services are
+# mandatory infrastructure components; their availability is managed by
+# systemd, not by this script.
+session_dnsproxy=${option_dnsproxy:-0}
 
-dns_resolver_active=0
-systemctl is-active --quiet vmodem-dns@dnsresolver.service && dns_resolver_active=1
-
-if [[ "${option_dnsproxy:-0}" == 1 ]]; then
-  if systemctl is-active --quiet vmodem-dns@dnsproxy.service && \
-     systemctl is-active --quiet 3proxy.service; then
-    session_dns_primary=100.64.255.153
-    session_dns_secondary=100.64.255.153
-    session_dnsproxy=1
-  elif [[ "$dns_resolver_active" == 1 ]]; then
-    printf 'WARNING: Transparent proxy requested but the DNS proxy or 3proxy is not active; falling back to the local DNS resolver.\n' >&2
-    session_dns_primary=100.64.255.53
-    session_dns_secondary=100.64.255.53
-  else
-    printf 'WARNING: Transparent proxy requested but no local DNS service is active; using configured DNS servers.\n' >&2
-  fi
-elif [[ "$dns_resolver_active" == 1 ]]; then
-  session_dns_primary=100.64.255.53
-  session_dns_secondary=100.64.255.53
+if [[ "$session_dnsproxy" == 1 ]]; then
+  session_dns_primary=100.64.255.153
 else
-  printf 'NOTE: Local DNS resolver is not active; using configured DNS servers.\n' >&2
+  session_dns_primary=100.64.255.53
 fi
+session_dns_secondary=$session_dns_primary
+
 printf 'PPP DNS configuration: proxy=%s primary=%s secondary=%s\n' \
   "$session_dnsproxy" "$session_dns_primary" "$session_dns_secondary" >&2
 

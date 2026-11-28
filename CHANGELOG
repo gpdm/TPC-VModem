@@ -61,8 +61,18 @@
   * vmodem-dns@dnsproxy on 100.64.255.153 for the transparent proxy, with hostname
     exemptions in etc/dnsmasq/exemptions.conf resolved via the upstream resolvers
   * shared local hostname records in etc/dnsmasq/hosts
-  * ppp.sh now advertises the DNS proxy only when both the DNS proxy and 3proxy
-    are active, falls back to the local resolver, then to the configured servers
+  * ppp.sh now advertises the DNS proxy in transparent proxy mode, and the
+    DNS resolver otherwise; both DNS services are mandatory infrastructure
+    required by every modem instance and managed entirely by systemd
+  * removed the configurable per-modem DNS servers (dns_primary/dns_secondary)
+    from the configuration framework and SETUP menus; existing configuration
+    files with these settings keep loading, the values are ignored
+  * transparent proxy mode cannot be enabled where 3proxy is not installed
+  * hostname-based nftables proxy exemptions are now loaded tolerantly in a
+    separate step, so DNS failures at boot no longer block vmodem-network
+    and USB hotplug activation
+  * setup.sh triggers connected USB adapters only at the very end of the
+    installation, after all packages, symlinks and units are in place
   * 3proxy no longer listens on any DNS port; HTTP proxy and web server unchanged
 * flipped 100.64.255.80 and 100.64.255.180 IPs from proxy/webserver
   to webserver/proxy assignment (because I use .53 for standard DNS, and .253 for proxy dns, it's just a consistency thing)

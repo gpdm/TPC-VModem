@@ -1,12 +1,13 @@
-set proxy_exempt {
-    type ipv4_addr
-    elements = {
-	# Relevant Protoweb hosts must be excempt
-	# from forced proxy redirection, always!
-        www.steptail.com,
-        wayback.protoweb.org,
-        wayback2.protoweb.org,
-        www.inode.com,
-        welcome.inode.com
-    }
+# Relevant Protoweb hosts must be exempt
+# from forced proxy redirection, always!
+#
+# nft resolves these hostnames when this file is loaded. The load is
+# tolerant: if resolution fails, the exemptions are missing until the
+# next vmodem-network restart, but modem operation is not blocked.
+add element ip visp proxy_exempt {
+    www.steptail.com,
+    wayback.protoweb.org,
+    wayback2.protoweb.org,
+    www.inode.com,
+    welcome.inode.com
 }

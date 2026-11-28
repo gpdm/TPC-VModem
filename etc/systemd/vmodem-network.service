@@ -17,6 +17,8 @@ RemainAfterExit=yes
 WorkingDirectory=/opt/vmodem/libexec
 ExecStartPre=/usr/sbin/nft -f /opt/vmodem/etc/nftables/subscriber.nft
 ExecStartPre=/usr/sbin/nft -f /opt/vmodem/etc/nftables/visp.nft
+# Hostname exemptions need DNS at load time; failures must not block startup.
+ExecStartPre=-/usr/sbin/nft -f /opt/vmodem/etc/nftables/proxy_exempt.nft
 ExecStartPre=/usr/bin/nmcli connection up id visp-infrastructure
 ExecStart=/usr/sbin/sysctl -q net.ipv4.ip_forward=1
 ExecStopPost=/usr/sbin/sysctl -q net.ipv4.ip_forward=0

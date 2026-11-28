@@ -121,7 +121,7 @@ Currently, the following services are registered:
 | 100.64.255.180/32 | HTTP proxy (TCP/80) | Proxies all HTTP traffic transparently to `wayback.protoweb.org:7851` |
 | 100.64.255.80/32 | HTTP server (TCP/80) | Provides the vISP landing web page |
 
-Both DNS services are independent `dnsmasq` instances (`vmodem-dns@dnsresolver` and `vmodem-dns@dnsproxy`), started and stopped together with the shared network service. They share the local hostname records in `/opt/vmodem/etc/dnsmasq/hosts`. The local DNS resolver is available to all subscribers, regardless of their transparent proxy setting.
+Both DNS services are independent `dnsmasq` instances (`vmodem-dns@dnsresolver` and `vmodem-dns@dnsproxy`), started and stopped together with the shared network service. They are mandatory infrastructure: modem instances require both and advertise `100.64.255.53`, or `100.64.255.153` in transparent proxy mode, to the connected computer. Both instances use the system's configured upstream resolvers and share the local hostname records in `/opt/vmodem/etc/dnsmasq/hosts`. The local DNS resolver is available to all subscribers, regardless of their transparent proxy setting.
 
 3proxy packages support arm64, ARMv7-or-newer armhf, and amd64. On unsupported
 platforms, such as the original ARMv6 Raspberry Pi, setup skips 3proxy.
@@ -140,7 +140,7 @@ The HTTP proxy forwards requests to `wayback.protoweb.org:7851` by default.
 
 Please note that the browser needs to send an HTTP `Host` header. Native FTP and HTTPS are not handled by the transparent proxy, and may not work with the DNS proxy.
 
-The option is disabled by default. If the DNS proxy or 3proxy is not running when a call is established, TPC-VModem falls back to the local DNS resolver at `100.64.255.53`, or to the regular DNS settings if that is unavailable too.
+The option is disabled by default, and cannot be enabled on platforms without 3proxy. The DNS services themselves are managed by systemd as mandatory infrastructure; modem instances only run while they are available.
 
 3proxy is installed on arm64, armhf (ARMv7 or newer) and amd64 systems. On unsupported platforms, including the original Raspberry Pi 1, setup skips 3proxy, but the modem itself remains usable.
 
@@ -337,7 +337,7 @@ System Setup
 
 1. Global Wi-Fi settings
 2. Global modem defaults
-3. Global LCP, PPP & IP defaults
+3. Global LCP, PPP defaults
 4. Per-port modem settings
 5. Per-port LCP & PPP defaults
 0. Exit
@@ -383,12 +383,12 @@ If you changed the baud rate, remember to change it on your terminal and modem s
 
 ### PPP Configuration
 
-Global and per-port menus contain the PPP options below; DNS is global only.
+Global and per-port menus contain the PPP options below.
 Per-port PPP changes made through serial `SETUP` apply on the next dial.
 These are the defaults:
 
 ```text
-Global LCP, PPP & IP defaults
+Global LCP, PPP defaults
 ============================
 
 1. Proxy ARP           : Disabled
@@ -398,8 +398,6 @@ Global LCP, PPP & IP defaults
 5. LCP Echo Interval   : 10 seconds
 6. LCP Echo Failures   : 3
 7. Modem Control (DCD) : Enabled
-8. Primary DNS         : 9.9.9.9
-9. Secondary DNS       : 149.112.112.112
 0. Save and return
 
 Enter your selection:
@@ -413,7 +411,6 @@ Enter your selection:
 | Statistics Interval | How often the statistics are printed, in seconds. |
 | LCP Echo Interval | Time between PPP LCP echo requests. `0` disables them. |
 | LCP Echo Failures | Number of unanswered LCP echoes before the connection is considered lost. |
-| Primary / Secondary DNS | DNS server addresses offered to the connected computer when no local vISP DNS service is active. |
 | Modem Control (DCD) | Uses modem control signals with `pppd`, or local mode when disabled. |
 
 ## Debugging

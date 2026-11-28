@@ -222,10 +222,6 @@ configure_vmodem() {
 
     systemctl daemon-reload
     udevadm control --reload-rules || fail 'Could not reload udev rules.'
-    udevadm trigger --action=add --subsystem-match=tty --sysname-match='ttyUSB*' ||
-        fail 'Could not trigger existing ttyUSB devices.'
-    udevadm trigger --action=add --subsystem-match=tty --sysname-match='ttyACM*' ||
-        fail 'Could not trigger existing ttyACM devices.'
     echo 'Dynamic VModem service template and udev rules installed'
 }
 
@@ -273,6 +269,17 @@ configure_visp() {
     echo 'Virtual ISP (3proxy) configured'
 }
 
+activate_virtual_modems() {
+    echo '[7/7] Activating connected USB serial adapters as virtual modems'
+    # Trigger only after all packages, configurations, symlinks and units
+    # are installed, so started modem instances find a complete system.
+    udevadm trigger --action=add --subsystem-match=tty --sysname-match='ttyUSB*' ||
+        fail 'Could not trigger existing ttyUSB devices.'
+    udevadm trigger --action=add --subsystem-match=tty --sysname-match='ttyACM*' ||
+        fail 'Could not trigger existing ttyACM devices.'
+    echo 'Connected USB serial adapters activated'
+}
+
 (($# == 0)) || fail 'Usage: sudo bash setup.sh'
 ((EUID == 0)) || fail 'Run as root: sudo bash setup.sh'
 check_os
@@ -286,5 +293,6 @@ check_project
 configure_pigpiod
 configure_vmodem
 configure_visp
+activate_virtual_modems
 
 echo 'Setup complete.'

@@ -447,7 +447,6 @@ systeminfo () {
   sendtty "* Traffic statistics: $([[ "$option_tcstatus" == 1 ]] && echo Enabled || echo Disabled) ($tc_status_interval seconds)\n"
   sendtty "* LCP echo interval: $lcp_echo_interval seconds\n"
   sendtty "* LCP echo failures: $lcp_echo_failure\n"
-  sendtty "* DNS servers: $dns_primary, $dns_secondary\n"
 }
 
 
@@ -636,8 +635,6 @@ while [ "$continue" != "1" ]; do
             tc_status_interval="$tc_status_interval" \
             lcp_echo_interval="$lcp_echo_interval" \
             lcp_echo_failure="$lcp_echo_failure" \
-            dns_primary="$dns_primary" \
-            dns_secondary="$dns_secondary" \
               "$dialscript"
 
             if [[ $carrierdetect == 1 ]]; then exec 99<>/dev/$serport; fi

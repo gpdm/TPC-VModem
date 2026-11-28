@@ -9,8 +9,13 @@ Description=TPC-VModem virtual Hayes modem on /dev/%I
 Requires=pigpiod.service
 Requires=vmodem-network.service
 Requires=vmodem-soundd.service
+Requires=vmodem-dns@dnsresolver.service
+Requires=vmodem-dns@dnsproxy.service
 BindsTo=dev-%i.device
 After=network.target pigpiod.service vmodem-network.service vmodem-soundd.service dev-%i.device
+After=vmodem-dns@dnsresolver.service vmodem-dns@dnsproxy.service
+# Ordering only: 3proxy is optional and absent on some platforms.
+After=3proxy.service
 
 [Service]
 Type=simple
