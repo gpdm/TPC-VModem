@@ -7,7 +7,5 @@
 add element ip visp proxy_exempt {
     www.steptail.com,
     wayback.protoweb.org,
-    wayback2.protoweb.org,
-    www.inode.com,
-    welcome.inode.com
+    wayback2.protoweb.org
 }
