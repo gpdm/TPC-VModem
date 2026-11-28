@@ -76,3 +76,5 @@
   * 3proxy no longer listens on any DNS port; HTTP proxy and web server unchanged
 * flipped 100.64.255.80 and 100.64.255.180 IPs from proxy/webserver
   to webserver/proxy assignment (because I use .53 for standard DNS, and .253 for proxy dns, it's just a consistency thing)
+* For 3proxy's http proxy, I must fake DNS resolution, therefore I
+  point it back to the dnsmasq dnsproxy, to get a faked A record.
