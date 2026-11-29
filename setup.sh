@@ -154,11 +154,11 @@ check_project() {
     fi
 
     # Remove only the repository and drop-in symlinks created by this project.
-    if [[ -L "$legacy_repo" ]]; then
-        rm -f -- "$legacy_repo"
+    if [[ -L "$legacy_3proxy_repo" ]]; then
+        rm -f -- "$legacy_3proxy_repo"
     fi
-    if [[ -L "$legacy_dropin" ]]; then
-        rm -f -- "$legacy_dropin"
+    if [[ -L "$legacy_3proxy_dropin" ]]; then
+        rm -f -- "$legacy_3proxy_dropin"
     fi
 
     # The old 3proxy repository embedded its signing key in the .sources file, so
