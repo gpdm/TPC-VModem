@@ -24,6 +24,12 @@ ip addr show visp0
 echo "=== Firewall Tables ==="
 nft list tables
 
+echo "=== Subscriber Firewall ==="
+nft list table ip subscriber
+
+echo "=== vISP Firewall ==="
+nft list table ip visp
+
 echo "=== Listening Sockets ==="
 ss -lntup
 
