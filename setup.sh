@@ -35,8 +35,47 @@ check_os() {
         fail "Unsupported Debian version '${VERSION_ID:-unknown}': only Debian 12 (Bookworm) is supported at this time."
 }
 
+fetch_project() {
+    echo '[1/6] Fetching project files'
+
+    if [[ -d "${APP_DIR}/.git" ]]; then
+        echo "Updating existing installation in ${APP_DIR}"
+
+        # Synchronize the local installation with the upstream branch.
+        # Local modifications to tracked files are discarded.
+        git -C "${APP_DIR}" fetch origin "$GIT_BRANCH" ||
+            fail 'Could not fetch updates.'
+
+        git -C "${APP_DIR}" checkout -f -B "$GIT_BRANCH" FETCH_HEAD ||
+            fail 'Could not synchronize the working tree.'
+
+        echo "Installation directory: ${APP_DIR}"
+        return
+    fi
+
+    # Fresh installation, or migration of a legacy flat installation.
+    local clone_tmp
+    clone_tmp="$(mktemp -d /opt/.vmodem-clone.XXXXXX)" || fail 'Could not create a temporary directory.'
+    if ! git clone --branch "$GIT_BRANCH" "$GIT_REPO" "$clone_tmp/vmodem"; then
+        rm -rf "$clone_tmp"
+        fail "Could not clone $GIT_REPO"
+    fi
+
+    if [[ -d "${APP_DIR}" ]]; then
+        echo 'Migrating legacy flat installation'
+        # Keep existing per-port configurations.
+        if [[ -d "${APP_DIR}/config" ]]; then
+            cp -a -- "${APP_DIR}/config/." "$clone_tmp/vmodem/etc/portconfig/"
+        fi
+        rm -rf "${APP_DIR}"
+    fi
+    mv -- "$clone_tmp/vmodem" "${APP_DIR}"
+    rm -rf "$clone_tmp"
+    echo "Installation directory: ${APP_DIR}"
+}
+
 check_dependencies() {
-    echo '[1/6] Checking system dependencies'
+    echo '[2/6] Checking system dependencies'
     local needed=() entry program package
 
     # Required to run the setup itself, not packages to install.
@@ -78,45 +117,6 @@ check_dependencies() {
     python3 -c 'import pigpio' || fail 'Python cannot import pigpio.'
 }
 
-fetch_project() {
-    echo '[2/6] Fetching project files'
-
-    if [[ -d "${APP_DIR}/.git" ]]; then
-        echo "Updating existing installation in ${APP_DIR}"
-
-        # Synchronize the local installation with the upstream branch.
-        # Local modifications to tracked files are discarded.
-        git -C "${APP_DIR}" fetch origin "$GIT_BRANCH" ||
-            fail 'Could not fetch updates.'
-
-        git -C "${APP_DIR}" checkout -f -B "$GIT_BRANCH" FETCH_HEAD ||
-            fail 'Could not synchronize the working tree.'
-
-        echo "Installation directory: ${APP_DIR}"
-        return
-    fi
-
-    # Fresh installation, or migration of a legacy flat installation.
-    local clone_tmp
-    clone_tmp="$(mktemp -d /opt/.vmodem-clone.XXXXXX)" || fail 'Could not create a temporary directory.'
-    if ! git clone --branch "$GIT_BRANCH" "$GIT_REPO" "$clone_tmp/vmodem"; then
-        rm -rf "$clone_tmp"
-        fail "Could not clone $GIT_REPO"
-    fi
-
-    if [[ -d "${APP_DIR}" ]]; then
-        echo 'Migrating legacy flat installation'
-        # Keep existing per-port configurations.
-        if [[ -d "${APP_DIR}/config" ]]; then
-            cp -a -- "${APP_DIR}/config/." "$clone_tmp/vmodem/etc/portconfig/"
-        fi
-        rm -rf "${APP_DIR}"
-    fi
-    mv -- "$clone_tmp/vmodem" "${APP_DIR}"
-    rm -rf "$clone_tmp"
-    echo "Installation directory: ${APP_DIR}"
-}
-
 check_project() {
     echo '[3/6] Checking project files'
     local script
@@ -147,10 +147,10 @@ check_project() {
     [ -f "${SYSTEMD_SYSTEM_DIR}/vmodem.service" ] && rm -f "${SYSTEMD_SYSTEM_DIR}/vmodem.service"
 
     # Stop and disable the old proxy before Squid claims its explicit listener.
-    if systemctl is-active --quiet 3proxy.service; then
+    if systemctl is-active --quiet 3proxy.service  2>/dev/null; then
         systemctl stop 3proxy.service || fail 'Could not stop the existing 3proxy service.'
     fi
-    if systemctl is-enabled --quiet 3proxy.service; then
+    if systemctl is-enabled --quiet 3proxy.service 2>/dev/null; then
         systemctl disable 3proxy.service || fail 'Could not disable the existing 3proxy service.'
     fi
 
@@ -284,11 +284,6 @@ configure_visp() {
         systemctl disable squid.service || fail 'Could not disable independent Squid startup.'
     fi
 
-    # Mask the packaged units during installation so maintainer scripts
-    # cannot start either service before the vISP configuration is active.
-    systemctl mask lighttpd.service || fail 'Could not mask lighttpd during installation.'
-    systemctl mask squid.service || fail 'Could not mask Squid during installation.'
-
     chown root:root "${APP_DIR}/etc/squid/squid.conf" \
         "${APP_DIR}/etc/systemd/squid.service.d/visp.conf"
     chmod 644 "${APP_DIR}/etc/squid/squid.conf" \
@@ -299,9 +294,7 @@ configure_visp() {
     ln -sfn "${APP_DIR}/etc/systemd/squid.service.d/visp.conf" \
         "${SYSTEMD_SYSTEM_DIR}/squid.service.d/visp.conf"
 
-    systemctl unmask lighttpd.service || fail 'Could not unmask lighttpd.'
     systemctl disable lighttpd.service || fail 'Could not disable independent lighttpd startup.'
-    systemctl unmask squid.service || fail 'Could not unmask Squid.'
     systemctl disable squid.service || fail 'Could not disable independent Squid startup.'
     systemctl daemon-reload
     if systemctl is-active --quiet vmodem-network.service; then
