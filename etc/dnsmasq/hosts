@@ -1,5 +1,15 @@
 # TPC-VModem - local vISP hostname records
 # Shared by the DNS resolver and the DNS proxy instances.
 
+# landing page
 100.64.255.80 www.visp.test
 100.64.255.80 visp.test
+
+# http proxy
+100.64.255.180 proxy.visp.test
+
+# DNS resolver
+100.64.255.53 dns.visp.test
+
+# DNS proxy
+100.64.255.153 dnsproxy.visp.test
