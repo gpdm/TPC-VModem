@@ -1,4 +1,6 @@
 2.0.0
+* Replaced the 3proxy-hosted vISP web server with lighttpd, managed by the
+  shared network service; the 3proxy HTTP proxy remains unchanged.
 * Implemented VModem Multi-DTE support:
  * implemented udev rules to trigger dynamically on serial USB hotplug events
  * implemented new service instance unit file for systemd to support
@@ -51,7 +53,7 @@
   using the packaged service with VISP configuration and shared network lifecycle
 * added per-modem Transparent DNS/HTTP Proxy configuration with global and per-port
   overrides, propagated to the selected dial script
-* added a local VISP web server on 100.64.255.80, served by 3proxy
+* added a local VISP web server on 100.64.255.80, served by lighttpd
 * reworked setup.sh, added check_os() boiler-plate, especially as TPC-VModem is
   not yet currently ready for Debain 13
 * replaced 3proxy's DNS service (dnspr) with two independent dnsmasq instances,

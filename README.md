@@ -123,10 +123,13 @@ Currently, the following services are registered:
 
 Both DNS services are independent `dnsmasq` instances (`vmodem-dns@dnsresolver` and `vmodem-dns@dnsproxy`), started and stopped together with the shared network service. They are mandatory infrastructure: modem instances require both and advertise `100.64.255.53`, or `100.64.255.153` in transparent proxy mode, to the connected computer. Both instances use the system's configured upstream resolvers and share the local hostname records in `/opt/vmodem/etc/dnsmasq/hosts`. The local DNS resolver is available to all subscribers, regardless of their transparent proxy setting.
 
-3proxy packages support arm64, ARMv7-or-newer armhf, and amd64. On unsupported
-platforms, such as the original ARMv6 Raspberry Pi, setup skips 3proxy.
-The HTTP proxy and web server may therefore be unavailable on some systems;
-local DNS resolution remains available either way.
+The vISP landing page is served by lighttpd at `http://100.64.255.80/`,
+and supports HTTP/1.0 clients. The web server is managed with the shared network
+service and is installed on all supported platforms.
+
+The separate 3proxy HTTP proxy is installed on arm64,
+ARMv7-or-newer armhf, and amd64; setup skips 3proxy on unsupported platforms,
+such as the original ARMv6 Raspberry Pi.
 
 #### Transparent HTTP Proxy
 
@@ -142,7 +145,7 @@ Please note that the browser needs to send an HTTP `Host` header. Native FTP and
 
 The option is disabled by default, and cannot be enabled on platforms without 3proxy. The DNS services themselves are managed by systemd as mandatory infrastructure; modem instances only run while they are available.
 
-3proxy is installed on arm64, armhf (ARMv7 or newer) and amd64 systems. On unsupported platforms, including the original Raspberry Pi 1, setup skips 3proxy, but the modem itself remains usable.
+3proxy is installed on arm64, armhf (ARMv7 or newer) and amd64 systems. On unsupported platforms, including the original Raspberry Pi 1, setup skips the HTTP proxy, but the modem and lighttpd web server remain usable.
 
 
 ### Sound

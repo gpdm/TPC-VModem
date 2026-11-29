@@ -227,7 +227,36 @@ configure_vmodem() {
 
 configure_visp() {
     echo '[6/6] Configuring virtual ISP'
-    local architecture machine
+    local architecture machine proxy_supported=true restart_3proxy=false
+
+    # Stop any old listeners before replacing the 3proxy web server.
+    if systemctl is-active --quiet 3proxy.service; then
+        systemctl stop 3proxy.service || fail 'Could not stop 3proxy before replacing its web server.'
+        restart_3proxy=true
+    fi
+    if systemctl is-active --quiet lighttpd.service; then
+        systemctl stop lighttpd.service || fail 'Could not stop the existing lighttpd service.'
+    fi
+
+    chown root:root "$APP_DIR/etc/lighttpd/lighttpd.conf"
+    chmod 644 "$APP_DIR/etc/lighttpd/lighttpd.conf"
+    chmod a+rx "$APP_DIR" "$APP_DIR/etc" "$APP_DIR/etc/lighttpd" "$APP_DIR/www"
+    chown -R root:root "$APP_DIR/www"
+    chmod -R a+rX,go-w "$APP_DIR/www"
+
+    mkdir -p /etc/systemd/system/lighttpd.service.d
+    ln -sfn "$APP_DIR/etc/systemd/lighttpd.service.d/visp.conf" \
+        /etc/systemd/system/lighttpd.service.d/visp.conf
+
+    # Prevent package maintainer scripts from starting the default server or
+    # enabling it before the vISP configuration and shared lifecycle are ready.
+    systemctl mask lighttpd.service || fail 'Could not mask lighttpd during installation.'
+    echo 'Installing lighttpd from the Debian repository'
+    apt-get update --error-on=any
+    DEBIAN_FRONTEND=noninteractive apt-get install -y lighttpd || \
+        fail 'Lighttpd installation failed.'
+    systemctl unmask lighttpd.service || fail 'Could not unmask lighttpd.'
+    systemctl disable lighttpd.service || fail 'Could not disable independent lighttpd startup.'
 
     architecture=$(dpkg --print-architecture)
     machine=$(uname -m)
@@ -237,36 +266,36 @@ configure_visp() {
         *)
             printf 'WARNING: 3proxy packages are unsupported on %s (%s); skipping 3proxy installation.\n' \
                 "$architecture" "$machine" >&2
-            return ;;
+            proxy_supported=false
+            ;;
     esac
 
-    # Package maintainer scripts start 3proxy:
-    # Set permissions for 3proxy configuration and web interface files
-    # as otherwise 3proxy may refuse to start due to permission errors.
-    chown root:root "$APP_DIR/etc/3proxy/3proxy.cfg"
-    chmod 644 "$APP_DIR/etc/3proxy/3proxy.cfg"
-    chmod a+rx "$APP_DIR" "$APP_DIR/etc" "$APP_DIR/etc/3proxy" \
-        "$APP_DIR/www" "$APP_DIR/www/images"
-    chmod 644 "$APP_DIR/www/index.html"
-    mkdir -p /etc/systemd/system/3proxy.service.d
-    ln -sfn "$APP_DIR/etc/systemd/3proxy.service.d/visp.conf" \
-        /etc/systemd/system/3proxy.service.d/visp.conf
+    if [[ "$proxy_supported" == true ]]; then
+        chown root:root "$APP_DIR/etc/3proxy/3proxy.cfg"
+        chmod 644 "$APP_DIR/etc/3proxy/3proxy.cfg"
+        chmod a+rx "$APP_DIR/etc/3proxy"
+        mkdir -p /etc/systemd/system/3proxy.service.d
+        ln -sfn "$APP_DIR/etc/systemd/3proxy.service.d/visp.conf" \
+            /etc/systemd/system/3proxy.service.d/visp.conf
 
-    # add the 3rd-party package repository
-    ln -sfn "$APP_DIR/etc/apt/sources.list.d/3proxy.sources" \
-        /etc/apt/sources.list.d/3proxy.sources
+        # Add the 3rd-party repository only on supported architectures.
+        ln -sfn "$APP_DIR/etc/apt/sources.list.d/3proxy.sources" \
+            /etc/apt/sources.list.d/3proxy.sources
 
-    # installing 3proxy depends on cloned files from the project repository.
-    # As these became only available after the initial check_dependencies()
-    # and fetch_project() calls, the actual installation of 3proxy
-    # is deferred until this point.
-    echo 'Installing 3proxy'
-    apt-get update --error-on=any
-    DEBIAN_FRONTEND=noninteractive apt-get install -y 3proxy || \
-        fail '3proxy installation failed.'
+        echo 'Installing 3proxy'
+        apt-get update --error-on=any
+        DEBIAN_FRONTEND=noninteractive apt-get install -y 3proxy || \
+            fail '3proxy installation failed.'
+    fi
 
     systemctl daemon-reload
-    echo 'Virtual ISP (3proxy) configured'
+    if systemctl is-active --quiet vmodem-network.service; then
+        if [[ "$proxy_supported" == true || "$restart_3proxy" == true ]]; then
+            systemctl restart 3proxy.service || fail 'Could not start 3proxy with the updated configuration.'
+        fi
+        systemctl start lighttpd.service || fail 'Could not start lighttpd for the active vISP network.'
+    fi
+    echo 'Virtual ISP web server (lighttpd) configured'
 }
 
 activate_virtual_modems() {
