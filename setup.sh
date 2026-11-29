@@ -36,7 +36,7 @@ check_os() {
 }
 
 fetch_project() {
-    echo '[1/6] Fetching project files'
+    echo '[1/7] Fetching project files'
 
     if [[ -d "${APP_DIR}/.git" ]]; then
         echo "Updating existing installation in ${APP_DIR}"
@@ -75,7 +75,7 @@ fetch_project() {
 }
 
 check_dependencies() {
-    echo '[2/6] Checking system dependencies'
+    echo '[2/7] Checking system dependencies'
     local needed=() entry program package
 
     # Required to run the setup itself, not packages to install.
@@ -118,7 +118,7 @@ check_dependencies() {
 }
 
 check_project() {
-    echo '[3/6] Checking project files'
+    echo '[3/7] Checking project files'
     local script
     local legacy_3proxy_repo=/etc/apt/sources.list.d/3proxy.sources
     local legacy_3proxy_dropin=${SYSTEMD_SYSTEM_DIR}/3proxy.service.d/visp.conf
@@ -177,7 +177,7 @@ check_project() {
 }
 
 configure_pigpiod() {
-    echo '[4/6] Configuring pigpiod'
+    echo '[4/7] Configuring pigpiod'
     local pigpiod_bin config attempt
     local pigpiod_override_file=${SYSTEMD_SYSTEM_DIR}/pigpiod.service.d/zz-tpc-vmodem.conf
 
@@ -223,7 +223,7 @@ UNIT
 }
 
 configure_vmodem() {
-    echo '[5/6] Installing dynamic VModem systemd services'
+    echo '[5/7] Installing dynamic VModem systemd services'
     local udev_rules_dir=/etc/udev/rules.d
     local nm_dir=${APP_DIR}/etc/NetworkManager/system-connections
     local nm_profile=$nm_dir/visp-infrastructure.nmconnection
@@ -261,7 +261,7 @@ configure_vmodem() {
 }
 
 configure_visp() {
-    echo '[6/6] Configuring vISP proxy'
+    echo '[6/7] Configuring vISP proxy'
 
     if systemctl is-active --quiet lighttpd.service; then
         systemctl stop lighttpd.service || fail 'Could not stop the existing lighttpd service.'
@@ -294,8 +294,15 @@ configure_visp() {
     ln -sfn "${APP_DIR}/etc/systemd/squid.service.d/visp.conf" \
         "${SYSTEMD_SYSTEM_DIR}/squid.service.d/visp.conf"
 
-    systemctl disable lighttpd.service || fail 'Could not disable independent lighttpd startup.'
-    systemctl disable squid.service || fail 'Could not disable independent Squid startup.'
+
+    if systemctl is-enabled --quiet lighttpd.service 2>/dev/null; then
+        systemctl disable lighttpd.service ||
+            fail 'Could not disable independent lighttpd startup.'
+    fi
+    if systemctl is-enabled --quiet squid.service 2>/dev/null; then
+        systemctl disable squid.service ||
+            fail 'Could not disable independent Squid startup.'
+    fi
     systemctl daemon-reload
     if systemctl is-active --quiet vmodem-network.service; then
         systemctl start squid.service || fail 'Could not start Squid for the active vISP network.'
