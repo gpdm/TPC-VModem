@@ -1,6 +1,4 @@
 2.0.0
-* Replaced the 3proxy-hosted vISP web server with lighttpd, managed by the
-  shared network service; the 3proxy HTTP proxy remains unchanged.
 * Implemented VModem Multi-DTE support:
  * implemented udev rules to trigger dynamically on serial USB hotplug events
  * implemented new service instance unit file for systemd to support
@@ -49,14 +47,15 @@
 * README updates
 * replaced iptables and the network shell script with declarative nftables tables
   for subscriber NAT/forwarding and VISP services
-* added 3proxy from its signed APT repository for DNS and HTTP forwarding,
-  using the packaged service with VISP configuration and shared network lifecycle
+* added Squid from the Raspberry Pi OS repository for explicit and transparent
+  HTTP forwarding through ProtoWeb parent proxies, managed by the shared network
+  service; DNS resolution remains provided by dnsmasq
 * added per-modem Transparent DNS/HTTP Proxy configuration with global and per-port
   overrides, propagated to the selected dial script
 * added a local VISP web server on 100.64.255.80, served by lighttpd
 * reworked setup.sh, added check_os() boiler-plate, especially as TPC-VModem is
   not yet currently ready for Debain 13
-* replaced 3proxy's DNS service (dnspr) with two independent dnsmasq instances,
+* added two independent dnsmasq instances for regular and transparent-proxy DNS,
   driven by the vmodem-dns@.service template and the shared network lifecycle:
   * vmodem-dns@dnsresolver on 100.64.255.53 for regular local DNS resolution,
     available to all subscribers regardless of the transparent proxy setting
@@ -69,14 +68,14 @@
   * removed the configurable per-modem DNS servers (dns_primary/dns_secondary)
     from the configuration framework and SETUP menus; existing configuration
     files with these settings keep loading, the values are ignored
-  * transparent proxy mode cannot be enabled where 3proxy is not installed
   * hostname-based nftables proxy exemptions are now loaded tolerantly in a
     separate step, so DNS failures at boot no longer block vmodem-network
     and USB hotplug activation
   * setup.sh triggers connected USB adapters only at the very end of the
     installation, after all packages, symlinks and units are in place
-  * 3proxy no longer listens on any DNS port; HTTP proxy and web server unchanged
+  * DNS resolution and synthetic transparent-proxy addresses are provided by
+    dnsmasq, independently of Squid HTTP forwarding and the lighttpd portal
 * flipped 100.64.255.80 and 100.64.255.180 IPs from proxy/webserver
   to webserver/proxy assignment (because I use .53 for standard DNS, and .253 for proxy dns, it's just a consistency thing)
-* For 3proxy's http proxy, I must fake DNS resolution, therefore I
-  point it back to the dnsmasq dnsproxy, to get a faked A record.
+* Transparent-proxy DNS returns a synthetic address for non-exempt hostnames;
+  nftables redirects their HTTP traffic to Squid's interception listener.

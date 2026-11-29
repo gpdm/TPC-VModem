@@ -3,5 +3,5 @@ function FindProxyForURL(url, host) {
         return "DIRECT";
     }
 
-    return "PROXY 100.64.255.180:80";
+    return "PROXY 100.64.255.180:3128";
 }

@@ -46,11 +46,8 @@ check_dependencies() {
     # Check everything once, then install all missing packages together.
     # format is: program:package
     #
-    # NOTE: 3proxy is intentionally not install here via the bootstrap routine.
-    # 3proxy depends on cloned repo files, which only become available
-    # after the project is cloned.
-    # Therefore, 3proxy setup is handled separately after the project is cloned
-    # in the config_visp() function.
+    # Squid depends on cloned configuration files, so it is installed after
+    # the project has been fetched in configure_visp().
     for entry in python3:python3 pigpiod:pigpio pppd:ppp git:git \
                  nft:nftables xxd:xxd stty:coreutils sysctl:procps \
                  /usr/lib/cni/host-local:containernetworking-plugins \
@@ -226,16 +223,45 @@ configure_vmodem() {
 }
 
 configure_visp() {
-    echo '[6/6] Configuring virtual ISP'
-    local architecture machine proxy_supported=true restart_3proxy=false
+    echo '[6/6] Configuring vISP proxy'
+    local systemd_dir=/etc/systemd/system
+    local legacy_repo=/etc/apt/sources.list.d/3proxy.sources
+    local legacy_dropin=$systemd_dir/3proxy.service.d/visp.conf
 
-    # Stop any old listeners before replacing the 3proxy web server.
+    # Stop and disable the old proxy before Squid claims its explicit listener.
     if systemctl is-active --quiet 3proxy.service; then
-        systemctl stop 3proxy.service || fail 'Could not stop 3proxy before replacing its web server.'
-        restart_3proxy=true
+        systemctl stop 3proxy.service || fail 'Could not stop the existing 3proxy service.'
     fi
+    if systemctl is-enabled --quiet 3proxy.service; then
+        systemctl disable 3proxy.service || fail 'Could not disable the existing 3proxy service.'
+    fi
+
+    # Remove only the repository and drop-in symlinks created by this project.
+    if [[ -L "$legacy_repo" ]] && \
+       [[ "$(readlink "$legacy_repo")" == "$APP_DIR/etc/apt/sources.list.d/3proxy.sources" ]]; then
+        rm -f -- "$legacy_repo"
+    fi
+    if [[ -L "$legacy_dropin" ]] && \
+       [[ "$(readlink "$legacy_dropin")" == "$APP_DIR/etc/systemd/3proxy.service.d/visp.conf" ]]; then
+        rm -f -- "$legacy_dropin"
+    fi
+
+    # The old repository embedded its signing key in the .sources file, so
+    # removing the project-owned source link also removes that key integration.
+    if [[ -d "$systemd_dir/3proxy.service.d" ]]; then
+        rmdir "$systemd_dir/3proxy.service.d" 2>/dev/null || true
+    fi
+    if dpkg-query -s 3proxy >/dev/null 2>&1; then
+        echo 'Purging the existing 3proxy package'
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y 3proxy || \
+            fail 'Could not purge the existing 3proxy package.'
+    fi
+
     if systemctl is-active --quiet lighttpd.service; then
         systemctl stop lighttpd.service || fail 'Could not stop the existing lighttpd service.'
+    fi
+    if systemctl is-active --quiet squid.service; then
+        systemctl stop squid.service || fail 'Could not stop the existing Squid service.'
     fi
 
     chown root:root "$APP_DIR/etc/lighttpd/lighttpd.conf"
@@ -244,58 +270,43 @@ configure_visp() {
     chown -R root:root "$APP_DIR/www"
     chmod -R a+rX,go-w "$APP_DIR/www"
 
-    mkdir -p /etc/systemd/system/lighttpd.service.d
+    mkdir -p "$systemd_dir/lighttpd.service.d"
     ln -sfn "$APP_DIR/etc/systemd/lighttpd.service.d/visp.conf" \
-        /etc/systemd/system/lighttpd.service.d/visp.conf
+        "$systemd_dir/lighttpd.service.d/visp.conf"
 
-    # Prevent package maintainer scripts from starting the default server or
-    # enabling it before the vISP configuration and shared lifecycle are ready.
+    if systemctl is-enabled --quiet squid.service; then
+        systemctl disable squid.service || fail 'Could not disable independent Squid startup.'
+    fi
+
+    # Mask the packaged units during installation so maintainer scripts
+    # cannot start either service before the vISP configuration is active.
     systemctl mask lighttpd.service || fail 'Could not mask lighttpd during installation.'
-    echo 'Installing lighttpd from the Debian repository'
+    systemctl mask squid.service || fail 'Could not mask Squid during installation.'
     apt-get update --error-on=any
-    DEBIAN_FRONTEND=noninteractive apt-get install -y lighttpd || \
-        fail 'Lighttpd installation failed.'
+    echo 'Installing lighttpd and Squid from the Raspberry Pi OS repository'
+    DEBIAN_FRONTEND=noninteractive apt-get install -y lighttpd squid || \
+        fail 'Web server package installation failed.'
+
+    chown root:root "$APP_DIR/etc/squid/squid.conf" \
+        "$APP_DIR/etc/systemd/squid.service.d/visp.conf"
+    chmod 644 "$APP_DIR/etc/squid/squid.conf" \
+        "$APP_DIR/etc/systemd/squid.service.d/visp.conf"
+    chmod a+rx "$APP_DIR" "$APP_DIR/etc" "$APP_DIR/etc/squid"
+    mkdir -p /etc/squid "$systemd_dir/squid.service.d"
+    ln -sfn "$APP_DIR/etc/squid/squid.conf" /etc/squid/squid.conf
+    ln -sfn "$APP_DIR/etc/systemd/squid.service.d/visp.conf" \
+        "$systemd_dir/squid.service.d/visp.conf"
+
     systemctl unmask lighttpd.service || fail 'Could not unmask lighttpd.'
     systemctl disable lighttpd.service || fail 'Could not disable independent lighttpd startup.'
-
-    architecture=$(dpkg --print-architecture)
-    machine=$(uname -m)
-    case "$architecture:$machine" in
-        arm64:aarch64|amd64:x86_64|armhf:armv7l|armhf:armv8l|armhf:aarch64)
-            ;;
-        *)
-            printf 'WARNING: 3proxy packages are unsupported on %s (%s); skipping 3proxy installation.\n' \
-                "$architecture" "$machine" >&2
-            proxy_supported=false
-            ;;
-    esac
-
-    if [[ "$proxy_supported" == true ]]; then
-        chown root:root "$APP_DIR/etc/3proxy/3proxy.cfg"
-        chmod 644 "$APP_DIR/etc/3proxy/3proxy.cfg"
-        chmod a+rx "$APP_DIR/etc/3proxy"
-        mkdir -p /etc/systemd/system/3proxy.service.d
-        ln -sfn "$APP_DIR/etc/systemd/3proxy.service.d/visp.conf" \
-            /etc/systemd/system/3proxy.service.d/visp.conf
-
-        # Add the 3rd-party repository only on supported architectures.
-        ln -sfn "$APP_DIR/etc/apt/sources.list.d/3proxy.sources" \
-            /etc/apt/sources.list.d/3proxy.sources
-
-        echo 'Installing 3proxy'
-        apt-get update --error-on=any
-        DEBIAN_FRONTEND=noninteractive apt-get install -y 3proxy || \
-            fail '3proxy installation failed.'
-    fi
-
+    systemctl unmask squid.service || fail 'Could not unmask Squid.'
+    systemctl disable squid.service || fail 'Could not disable independent Squid startup.'
     systemctl daemon-reload
     if systemctl is-active --quiet vmodem-network.service; then
-        if [[ "$proxy_supported" == true || "$restart_3proxy" == true ]]; then
-            systemctl restart 3proxy.service || fail 'Could not start 3proxy with the updated configuration.'
-        fi
+        systemctl start squid.service || fail 'Could not start Squid for the active vISP network.'
         systemctl start lighttpd.service || fail 'Could not start lighttpd for the active vISP network.'
     fi
-    echo 'Virtual ISP web server (lighttpd) configured'
+    echo 'vISP Squid proxy configured'
 }
 
 activate_virtual_modems() {

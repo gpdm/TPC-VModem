@@ -14,8 +14,8 @@ Requires=vmodem-dns@dnsproxy.service
 BindsTo=dev-%i.device
 After=network.target pigpiod.service vmodem-network.service vmodem-soundd.service dev-%i.device
 After=vmodem-dns@dnsresolver.service vmodem-dns@dnsproxy.service
-# Ordering only: 3proxy is optional and absent on some platforms.
-After=3proxy.service
+# Order modem startup after the shared HTTP proxy.
+After=squid.service
 
 [Service]
 Type=simple

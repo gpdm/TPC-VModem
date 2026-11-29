@@ -26,6 +26,9 @@ table ip visp {
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr { 100.64.255.53, 100.64.255.153 } tcp dport 53 accept
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.80 tcp dport 80 accept
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.180 tcp dport 80 accept
+        # Only redirected subscriber HTTP traffic may reach Squid's intercept port.
+        iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.180 \
+            tcp dport 3128 ct status dnat accept
 
 	# drop everything else
         ip daddr 100.64.255.0/24 drop
@@ -56,6 +59,6 @@ table ip visp {
         iifname "ppp*" ip saddr @proxy_clients \
             ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.254.0/24, 100.64.255.0/24 } \
             ip daddr != @proxy_exempt \
-            tcp dport 80 dnat to 100.64.255.180:80
+            tcp dport 80 dnat to 100.64.255.180:3128
     }
 }

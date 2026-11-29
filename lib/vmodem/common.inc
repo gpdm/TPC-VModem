@@ -327,13 +327,7 @@ setup_ppp_menu() {
     key=${keys[10#$selection-1]}
     case "$key" in
       option_dnsproxy)
-        # Transparent proxy mode requires 3proxy, which is unavailable
-        # on some platforms, such as ARMv6.
-        if [[ "${edited[$key]}" == 0 ]] && ! systemctl cat 3proxy.service >/dev/null 2>&1; then
-          sendtty "ERROR: 3proxy is not installed; transparent proxy mode is unavailable on this system.\n"
-        else
-          edited["$key"]=$((1 - edited[$key]))
-        fi
+        edited["$key"]=$((1 - edited[$key]))
         ;;
       option_*) edited["$key"]=$((1 - edited[$key])) ;;
       *)

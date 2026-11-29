@@ -117,8 +117,8 @@ Currently, the following services are registered:
 | Address | Service | Description |
 |---------|---------|-------------|
 | 100.64.255.53/32 | DNS resolver (UDP+TCP/53) | Regular DNS resolution through the system's upstream resolvers, plus local vISP hostname records |
-| 100.64.255.153/32 | DNS proxy (UDP+TCP/53) | Returns the `http proxy` address for all IPv4 hostname queries, except local vISP records and configured exemptions |
-| 100.64.255.180/32 | HTTP proxy (TCP/80) | Proxies all HTTP traffic transparently to `wayback.protoweb.org:7851` |
+| 100.64.255.153/32 | DNS proxy (UDP+TCP/53) | Returns synthetic `192.0.2.1` for non-exempt IPv4 names; nftables redirects their HTTP traffic to Squid |
+| 100.64.255.180/32 | HTTP proxy (TCP/80 explicit; TCP/3128 intercepted) | Squid forwards HTTP traffic to ProtoWeb parent proxies |
 | 100.64.255.80/32 | HTTP server (TCP/80) | Provides the vISP landing web page |
 
 Both DNS services are independent `dnsmasq` instances (`vmodem-dns@dnsresolver` and `vmodem-dns@dnsproxy`), started and stopped together with the shared network service. They are mandatory infrastructure: modem instances require both and advertise `100.64.255.53`, or `100.64.255.153` in transparent proxy mode, to the connected computer. Both instances use the system's configured upstream resolvers and share the local hostname records in `/opt/vmodem/etc/dnsmasq/hosts`. The local DNS resolver is available to all subscribers, regardless of their transparent proxy setting.
@@ -127,25 +127,32 @@ The vISP landing page is served by lighttpd at `http://100.64.255.80/`,
 and supports HTTP/1.0 clients. The web server is managed with the shared network
 service and is installed on all supported platforms.
 
-The separate 3proxy HTTP proxy is installed on arm64,
-ARMv7-or-newer armhf, and amd64; setup skips 3proxy on unsupported platforms,
-such as the original ARMv6 Raspberry Pi.
+Squid is installed from the Raspberry Pi OS repository and managed by the
+shared network service. It provides the explicit proxy on port 80 and accepts
+intercepted traffic on port 3128. Historical requests outside the direct-access
+domains are forwarded to ProtoWeb without requiring public DNS resolution for
+the historical hostname.
 
 #### Transparent HTTP Proxy
 
 Now, what if your browser doesn't support HTTP proxies?
 
-TPC-VModem uses [3proxy](https://3proxy.org/) to provide transparent access to [ProtoWeb](https://protoweb.org/), without having to configure a proxy in the browser.
+TPC-VModem uses Squid to provide transparent access to [ProtoWeb](https://protoweb.org/), without having to configure a proxy in the browser.
 
-Enable *Transparent DNS/HTTP Proxy* in the PPP configuration menu for the respective modem. On the next dial, the client is offered the DNS proxy at `100.64.255.153`, which resolves IPv4 hostname queries to `100.64.255.180`, except local vISP records such as `www.visp.test`, and the exemptions listed in `/opt/vmodem/etc/dnsmasq/exemptions.conf`, which resolve normally. DNS and external TCP port 80 traffic from that client are also redirected to the respective VISP services; HTTP destinations listed in `/opt/vmodem/etc/nftables/proxy_exempt.nft` are exempt from the HTTP redirection.
+Enable *Transparent DNS/HTTP Proxy* in the PPP configuration menu for the respective modem. On the next dial, the client is offered the DNS proxy at `100.64.255.153`. It returns synthetic address `192.0.2.1` for non-exempt IPv4 names; nftables DNATs their TCP port 80 traffic to Squid at `100.64.255.180:3128`. Local vISP records and names listed in `/opt/vmodem/etc/dnsmasq/exemptions.conf` resolve normally, while HTTP destinations listed in `/opt/vmodem/etc/nftables/proxy_exempt.nft` bypass interception.
 
-The HTTP proxy forwards requests to `wayback.protoweb.org:7851` by default.
+Squid sends non-exempt requests to `wayback.protoweb.org:7851`, with
+`wayback2.protoweb.org:7851` as its fallback parent.
 
-Please note that the browser needs to send an HTTP `Host` header. Native FTP and HTTPS are not handled by the transparent proxy, and may not work with the DNS proxy.
+Squid accepts HTTP/1.0 requests. Transparent clients must send an HTTP `Host`
+header because the shared synthetic address alone cannot identify the original
+hostname. Native FTP and HTTPS are not handled by this HTTP proxy.
 
-The option is disabled by default, and cannot be enabled on platforms without 3proxy. The DNS services themselves are managed by systemd as mandatory infrastructure; modem instances only run while they are available.
+The option is disabled by default. The DNS services themselves are managed by systemd as mandatory infrastructure; modem instances only run while they are available.
 
-3proxy is installed on arm64, armhf (ARMv7 or newer) and amd64 systems. On unsupported platforms, including the original Raspberry Pi 1, setup skips the HTTP proxy, but the modem and lighttpd web server remain usable.
+Explicit proxy configuration remains available at `proxy.visp.test:80` or
+`100.64.255.180:80`; automatic proxy configuration remains at
+`http://www.visp.test/proxy.pac`.
 
 
 ### Sound
