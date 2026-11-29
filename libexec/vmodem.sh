@@ -411,8 +411,21 @@ emit_fx_dialup () {
   return "$status"
 }
 
-# Close any active socket if the modem process exits unexpectedly.
-trap soundd_disconnect EXIT
+# vmodem_exit: generic exit function
+#
+# apply cleanups before exiting
+vmodem_exit () {
+  printf '\nVirtual Modem on /dev/%s stopped.\n' "$serport"
+
+  # Close any active socket if the modem process exits unexpectedly.
+  soundd_disconnect
+}
+
+# Trap all EXIT conditions
+trap modem_exit EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 
 
 # Function: systeminfo
