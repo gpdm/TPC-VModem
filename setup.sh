@@ -85,10 +85,7 @@ check_dependencies() {
 
     # Check everything once, then install all missing packages together.
     # format is: program:package
-    #
-    # Squid depends on cloned configuration files, so it is installed after
-    # the project has been fetched in configure_visp().
-    for entry in python3:python3 pigpiod:pigpio pppd:ppp git:git \
+    for entry in python3:python3 pigpiod:pigpio pppd:ppp \
                  nft:nftables xxd:xxd stty:coreutils sysctl:procps \
                  /usr/lib/cni/host-local:containernetworking-plugins \
                  /usr/sbin/dnsmasq:dnsmasq-base \
@@ -280,10 +277,6 @@ configure_visp() {
     ln -sfn "${APP_DIR}/etc/systemd/lighttpd.service.d/visp.conf" \
         "${SYSTEMD_SYSTEM_DIR}/lighttpd.service.d/visp.conf"
 
-    if systemctl is-enabled --quiet squid.service; then
-        systemctl disable squid.service || fail 'Could not disable independent Squid startup.'
-    fi
-
     chown root:root "${APP_DIR}/etc/squid/squid.conf" \
         "${APP_DIR}/etc/systemd/squid.service.d/visp.conf"
     chmod 644 "${APP_DIR}/etc/squid/squid.conf" \
@@ -293,7 +286,6 @@ configure_visp() {
     ln -sfn "${APP_DIR}/etc/squid/squid.conf" /etc/squid/squid.conf
     ln -sfn "${APP_DIR}/etc/systemd/squid.service.d/visp.conf" \
         "${SYSTEMD_SYSTEM_DIR}/squid.service.d/visp.conf"
-
 
     if systemctl is-enabled --quiet lighttpd.service 2>/dev/null; then
         systemctl disable lighttpd.service ||
