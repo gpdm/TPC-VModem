@@ -18,7 +18,8 @@ set -euo pipefail
 APP_DIR=/opt/vmodem
 GIT_REPO=https://github.com/gpdm/TPC-VModem.git
 GIT_BRANCH=v2
-PIGPIOD_OVERRIDE_FILE=/etc/systemd/system/pigpiod.service.d/zz-tpc-vmodem.conf
+SYSTEMD_BASE_DIR=/etc/systemd
+SYSTEMD_SYSTEM_DIR=${SYSTEMD_BASE_DIR}/system
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -80,18 +81,18 @@ check_dependencies() {
 fetch_project() {
     echo '[2/6] Fetching project files'
 
-    if [[ -d "$APP_DIR/.git" ]]; then
-        echo "Updating existing installation in $APP_DIR"
+    if [[ -d "${APP_DIR}/.git" ]]; then
+        echo "Updating existing installation in ${APP_DIR}"
 
         # Synchronize the local installation with the upstream branch.
         # Local modifications to tracked files are discarded.
-        git -C "$APP_DIR" fetch origin "$GIT_BRANCH" ||
+        git -C "${APP_DIR}" fetch origin "$GIT_BRANCH" ||
             fail 'Could not fetch updates.'
 
-        git -C "$APP_DIR" checkout -f -B "$GIT_BRANCH" FETCH_HEAD ||
+        git -C "${APP_DIR}" checkout -f -B "$GIT_BRANCH" FETCH_HEAD ||
             fail 'Could not synchronize the working tree.'
 
-        echo "Installation directory: $APP_DIR"
+        echo "Installation directory: ${APP_DIR}"
         return
     fi
 
@@ -103,27 +104,27 @@ fetch_project() {
         fail "Could not clone $GIT_REPO"
     fi
 
-    if [[ -d "$APP_DIR" ]]; then
+    if [[ -d "${APP_DIR}" ]]; then
         echo 'Migrating legacy flat installation'
         # Keep existing per-port configurations.
-        if [[ -d "$APP_DIR/config" ]]; then
-            cp -a -- "$APP_DIR/config/." "$clone_tmp/vmodem/etc/portconfig/"
+        if [[ -d "${APP_DIR}/config" ]]; then
+            cp -a -- "${APP_DIR}/config/." "$clone_tmp/vmodem/etc/portconfig/"
         fi
-        rm -rf "$APP_DIR"
+        rm -rf "${APP_DIR}"
     fi
-    mv -- "$clone_tmp/vmodem" "$APP_DIR"
+    mv -- "$clone_tmp/vmodem" "${APP_DIR}"
     rm -rf "$clone_tmp"
-    echo "Installation directory: $APP_DIR"
+    echo "Installation directory: ${APP_DIR}"
 }
 
 check_project() {
     echo '[3/6] Checking project files'
-    local script systemd_dir=/etc/systemd/system
+    local script
     local legacy_3proxy_repo=/etc/apt/sources.list.d/3proxy.sources
-    local legacy_3proxy_dropin=$systemd_dir/3proxy.service.d/visp.conf
+    local legacy_3proxy_dropin=${SYSTEMD_SYSTEM_DIR}/3proxy.service.d/visp.conf
 
     echo updating permissions ...
-    for script in "$APP_DIR"/bin/* "$APP_DIR"/libexec/*; do
+    for script in "${APP_DIR}"/bin/* "${APP_DIR}"/libexec/*; do
         [[ -f "$script" ]] && chmod 755 -- "$script"
     done
 
@@ -143,7 +144,7 @@ check_project() {
     if systemctl is-enabled --quiet vmodem.service > /dev/null 2>&1; then
         systemctl disable vmodem.service || fail 'Could not disable legacy vmodem.service.'
     fi
-    [ -f "${systemd_dir}/vmodem.service" ] && rm -f "${systemd_dir}/vmodem.service"
+    [ -f "${SYSTEMD_SYSTEM_DIR}/vmodem.service" ] && rm -f "${SYSTEMD_SYSTEM_DIR}/vmodem.service"
 
     # Stop and disable the old proxy before Squid claims its explicit listener.
     if systemctl is-active --quiet 3proxy.service; then
@@ -163,8 +164,8 @@ check_project() {
 
     # The old 3proxy repository embedded its signing key in the .sources file, so
     # removing the project-owned source link also removes that key integration.
-    if [[ -d "$systemd_dir/3proxy.service.d" ]]; then
-        rmdir "$systemd_dir/3proxy.service.d" 2>/dev/null || true
+    if [[ -d "${SYSTEMD_SYSTEM_DIR}/3proxy.service.d" ]]; then
+        rmdir "${SYSTEMD_SYSTEM_DIR}/3proxy.service.d" 2>/dev/null || true
     fi
     if dpkg-query -s 3proxy >/dev/null 2>&1; then
         echo 'Purging the existing 3proxy package'
@@ -178,17 +179,19 @@ check_project() {
 configure_pigpiod() {
     echo '[4/6] Configuring pigpiod'
     local pigpiod_bin config attempt
+    local pigpiod_override_file=${SYSTEMD_SYSTEM_DIR}/pigpiod.service.d/zz-tpc-vmodem.conf
+
     pigpiod_bin="$(command -v pigpiod)" || fail 'pigpiod is unavailable.'
     config=$(printf '[Service]\nExecStart=\nExecStart=%s -l -m\n' "$pigpiod_bin")
 
     if systemctl cat pigpiod.service >/dev/null 2>&1; then
         # Keep the packaged unit; maintain only our drop-in.
-        mkdir -p "$(dirname "$PIGPIOD_OVERRIDE_FILE")"
-        printf '%s\n' "$config" > "$PIGPIOD_OVERRIDE_FILE"
+        mkdir -p "$(dirname "$pigpiod_override_file")"
+        printf '%s\n' "$config" > "$pigpiod_override_file"
         echo 'pigpiod: installed systemd override (-l -m)'
     else
         # Source installations may have no packaged systemd unit.
-        cat > /etc/systemd/system/pigpiod.service <<UNIT
+        cat > "${SYSTEMD_SYSTEM_DIR}/pigpiod.service" <<UNIT
 [Unit]
 Description=pigpio daemon for TPC-VModem
 
@@ -221,36 +224,35 @@ UNIT
 
 configure_vmodem() {
     echo '[5/6] Installing dynamic VModem systemd services'
-    local systemd_dir=/etc/systemd/system
     local udev_rules_dir=/etc/udev/rules.d
-    local nm_dir=$APP_DIR/etc/NetworkManager/system-connections
+    local nm_dir=${APP_DIR}/etc/NetworkManager/system-connections
     local nm_profile=$nm_dir/visp-infrastructure.nmconnection
 
     # Secure the symlink target and its project-owned parent directories.
-    chown root:root "$APP_DIR" "$APP_DIR/etc" "$APP_DIR/etc/NetworkManager" "$nm_dir" "$nm_profile"
-    chmod go-w "$APP_DIR" "$APP_DIR/etc" "$APP_DIR/etc/NetworkManager" "$nm_dir"
+    chown root:root "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/NetworkManager" "$nm_dir" "$nm_profile"
+    chmod go-w "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/NetworkManager" "$nm_dir"
     chmod 600 "$nm_profile"
     ln -sfn "$nm_profile" /etc/NetworkManager/system-connections/visp-infrastructure.nmconnection
     nmcli connection reload || fail 'Could not reload NetworkManager profiles.'
 
     # configure common logspace for vmodem
-    ln -sfn "$APP_DIR/etc/systemd/journald@vmodem.conf" "/etc/systemd/journald@vmodem.conf"
+    ln -sfn "${APP_DIR}/etc/systemd/journald@vmodem.conf" "${SYSTEMD_BASE_DIR}/journald@vmodem.conf"
     if systemctl is-active --quiet systemd-journald@vmodem.service; then
         systemctl restart systemd-journald@vmodem.service
     fi
 
     # install systemd and udev rules for dynamic VModem
-    ln -sfn "$APP_DIR/etc/systemd/vmodem@.service" "${systemd_dir}/vmodem@.service"
-    ln -sfn "$APP_DIR/etc/systemd/vmodem-network.service" "${systemd_dir}/vmodem-network.service"
-    ln -sfn "$APP_DIR/etc/systemd/vmodem-soundd.service" "${systemd_dir}/vmodem-soundd.service"
-    ln -sfn "$APP_DIR/etc/systemd/vmodem-dns@.service" "${systemd_dir}/vmodem-dns@.service"
-    ln -sfn "$APP_DIR/etc/udev/99-vmodem.rules" "${udev_rules_dir}/99-vmodem.rules"
+    ln -sfn "${APP_DIR}/etc/systemd/vmodem@.service" "${SYSTEMD_SYSTEM_DIR}/vmodem@.service"
+    ln -sfn "${APP_DIR}/etc/systemd/vmodem-network.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-network.service"
+    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd.service"
+    ln -sfn "${APP_DIR}/etc/systemd/vmodem-dns@.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-dns@.service"
+    ln -sfn "${APP_DIR}/etc/udev/99-vmodem.rules" "${udev_rules_dir}/99-vmodem.rules"
 
     # Register independent PPP hooks before triggering any existing adapters.
-    ln -sfn "$APP_DIR/libexec/vmodem-proxy.sh" /etc/ppp/ip-up.d/zz-vmodem-proxy
-    ln -sfn "$APP_DIR/libexec/vmodem-proxy.sh" /etc/ppp/ip-down.d/00-vmodem-proxy
-    ln -sfn "$APP_DIR/libexec/vmodem-shaper.sh" /etc/ppp/ip-up.d/zz-vmodem-shaper
-    ln -sfn "$APP_DIR/libexec/vmodem-shaper.sh" /etc/ppp/ip-down.d/00-vmodem-shaper
+    ln -sfn "${APP_DIR}/libexec/vmodem-proxy.sh" /etc/ppp/ip-up.d/zz-vmodem-proxy
+    ln -sfn "${APP_DIR}/libexec/vmodem-proxy.sh" /etc/ppp/ip-down.d/00-vmodem-proxy
+    ln -sfn "${APP_DIR}/libexec/vmodem-shaper.sh" /etc/ppp/ip-up.d/zz-vmodem-shaper
+    ln -sfn "${APP_DIR}/libexec/vmodem-shaper.sh" /etc/ppp/ip-down.d/00-vmodem-shaper
     echo 'PPP proxy and traffic shaper hooks installed'
 
     systemctl daemon-reload
@@ -268,15 +270,15 @@ configure_visp() {
         systemctl stop squid.service || fail 'Could not stop the existing Squid service.'
     fi
 
-    chown root:root "$APP_DIR/etc/lighttpd/lighttpd.conf"
-    chmod 644 "$APP_DIR/etc/lighttpd/lighttpd.conf"
-    chmod a+rx "$APP_DIR" "$APP_DIR/etc" "$APP_DIR/etc/lighttpd" "$APP_DIR/www"
-    chown -R root:root "$APP_DIR/www"
-    chmod -R a+rX,go-w "$APP_DIR/www"
+    chown root:root "${APP_DIR}/etc/lighttpd/lighttpd.conf"
+    chmod 644 "${APP_DIR}/etc/lighttpd/lighttpd.conf"
+    chmod a+rx "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/lighttpd" "${APP_DIR}/www"
+    chown -R root:root "${APP_DIR}/www"
+    chmod -R a+rX,go-w "${APP_DIR}/www"
 
-    mkdir -p "$systemd_dir/lighttpd.service.d"
-    ln -sfn "$APP_DIR/etc/systemd/lighttpd.service.d/visp.conf" \
-        "$systemd_dir/lighttpd.service.d/visp.conf"
+    mkdir -p "${SYSTEMD_SYSTEM_DIR}/lighttpd.service.d"
+    ln -sfn "${APP_DIR}/etc/systemd/lighttpd.service.d/visp.conf" \
+        "${SYSTEMD_SYSTEM_DIR}/lighttpd.service.d/visp.conf"
 
     if systemctl is-enabled --quiet squid.service; then
         systemctl disable squid.service || fail 'Could not disable independent Squid startup.'
@@ -287,15 +289,15 @@ configure_visp() {
     systemctl mask lighttpd.service || fail 'Could not mask lighttpd during installation.'
     systemctl mask squid.service || fail 'Could not mask Squid during installation.'
 
-    chown root:root "$APP_DIR/etc/squid/squid.conf" \
-        "$APP_DIR/etc/systemd/squid.service.d/visp.conf"
-    chmod 644 "$APP_DIR/etc/squid/squid.conf" \
-        "$APP_DIR/etc/systemd/squid.service.d/visp.conf"
-    chmod a+rx "$APP_DIR" "$APP_DIR/etc" "$APP_DIR/etc/squid"
-    mkdir -p /etc/squid "$systemd_dir/squid.service.d"
-    ln -sfn "$APP_DIR/etc/squid/squid.conf" /etc/squid/squid.conf
-    ln -sfn "$APP_DIR/etc/systemd/squid.service.d/visp.conf" \
-        "$systemd_dir/squid.service.d/visp.conf"
+    chown root:root "${APP_DIR}/etc/squid/squid.conf" \
+        "${APP_DIR}/etc/systemd/squid.service.d/visp.conf"
+    chmod 644 "${APP_DIR}/etc/squid/squid.conf" \
+        "${APP_DIR}/etc/systemd/squid.service.d/visp.conf"
+    chmod a+rx "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/squid"
+    mkdir -p /etc/squid "${SYSTEMD_SYSTEM_DIR}/squid.service.d"
+    ln -sfn "${APP_DIR}/etc/squid/squid.conf" /etc/squid/squid.conf
+    ln -sfn "${APP_DIR}/etc/systemd/squid.service.d/visp.conf" \
+        "${SYSTEMD_SYSTEM_DIR}/squid.service.d/visp.conf"
 
     systemctl unmask lighttpd.service || fail 'Could not unmask lighttpd.'
     systemctl disable lighttpd.service || fail 'Could not disable independent lighttpd startup.'
@@ -324,7 +326,7 @@ bootstrap() {
     local self=$1 snapshot
 
     # Preserve the running installer before replacing project files.
-    if [[ "$self" == "$APP_DIR/"* ]]; then
+    if [[ "$self" == "${APP_DIR}/"* ]]; then
         snapshot=$(mktemp /tmp/vmodem-setup.XXXXXX) || fail 'Could not create bootstrap snapshot.'
         trap "rm -f -- '$snapshot'" EXIT
         cp -- "$self" "$snapshot"
@@ -344,7 +346,7 @@ update_and_install() {
 
     fetch_project
     echo 'Continuing with the updated installer'
-    exec /bin/bash "$APP_DIR/setup.sh" --install
+    exec /bin/bash "${APP_DIR}/setup.sh" --install
 }
 
 install_project() {
@@ -379,7 +381,7 @@ case "${1:-}" in
         update_and_install
         ;;
     --install)
-        [[ "$self" == "$APP_DIR/setup.sh" ]] || fail 'Invalid installation context.'
+        [[ "$self" == "${APP_DIR}/setup.sh" ]] || fail 'Invalid installation context.'
         install_project
         ;;
     *)
