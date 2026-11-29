@@ -52,6 +52,7 @@ check_dependencies() {
                  nft:nftables xxd:xxd stty:coreutils sysctl:procps \
                  /usr/lib/cni/host-local:containernetworking-plugins \
                  /usr/sbin/dnsmasq:dnsmasq-base \
+                 /usr/sbin/squid:squid /usr/sbin/lighttpd:lighttpd \
                  tc:iproute2 jq:jq wpa_cli:wpasupplicant; do
         program=${entry%%:*}
         package=${entry#*:}
@@ -81,9 +82,15 @@ fetch_project() {
 
     if [[ -d "$APP_DIR/.git" ]]; then
         echo "Updating existing installation in $APP_DIR"
-        git -C "$APP_DIR" fetch origin || fail 'Could not fetch updates.'
-        git -C "$APP_DIR" checkout "$GIT_BRANCH" || fail "Could not switch to branch $GIT_BRANCH."
-        git -C "$APP_DIR" pull --ff-only origin "$GIT_BRANCH" || fail 'Could not update the working tree.'
+
+        # Synchronize the local installation with the upstream branch.
+        # Local modifications to tracked files are discarded.
+        git -C "$APP_DIR" fetch origin "$GIT_BRANCH" ||
+            fail 'Could not fetch updates.'
+
+        git -C "$APP_DIR" checkout -f -B "$GIT_BRANCH" FETCH_HEAD ||
+            fail 'Could not synchronize the working tree.'
+
         echo "Installation directory: $APP_DIR"
         return
     fi
@@ -112,6 +119,8 @@ fetch_project() {
 check_project() {
     echo '[3/6] Checking project files'
     local script systemd_dir=/etc/systemd/system
+    local legacy_3proxy_repo=/etc/apt/sources.list.d/3proxy.sources
+    local legacy_3proxy_dropin=$systemd_dir/3proxy.service.d/visp.conf
 
     echo updating permissions ...
     for script in "$APP_DIR"/bin/* "$APP_DIR"/libexec/*; do
@@ -135,6 +144,33 @@ check_project() {
         systemctl disable vmodem.service || fail 'Could not disable legacy vmodem.service.'
     fi
     [ -f "${systemd_dir}/vmodem.service" ] && rm -f "${systemd_dir}/vmodem.service"
+
+    # Stop and disable the old proxy before Squid claims its explicit listener.
+    if systemctl is-active --quiet 3proxy.service; then
+        systemctl stop 3proxy.service || fail 'Could not stop the existing 3proxy service.'
+    fi
+    if systemctl is-enabled --quiet 3proxy.service; then
+        systemctl disable 3proxy.service || fail 'Could not disable the existing 3proxy service.'
+    fi
+
+    # Remove only the repository and drop-in symlinks created by this project.
+    if [[ -L "$legacy_repo" ]]; then
+        rm -f -- "$legacy_repo"
+    fi
+    if [[ -L "$legacy_dropin" ]]; then
+        rm -f -- "$legacy_dropin"
+    fi
+
+    # The old 3proxy repository embedded its signing key in the .sources file, so
+    # removing the project-owned source link also removes that key integration.
+    if [[ -d "$systemd_dir/3proxy.service.d" ]]; then
+        rmdir "$systemd_dir/3proxy.service.d" 2>/dev/null || true
+    fi
+    if dpkg-query -s 3proxy >/dev/null 2>&1; then
+        echo 'Purging the existing 3proxy package'
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y 3proxy || \
+            fail 'Could not purge the existing 3proxy package.'
+    fi
 
     echo 'Project scripts updated'
 }
@@ -224,38 +260,6 @@ configure_vmodem() {
 
 configure_visp() {
     echo '[6/6] Configuring vISP proxy'
-    local systemd_dir=/etc/systemd/system
-    local legacy_repo=/etc/apt/sources.list.d/3proxy.sources
-    local legacy_dropin=$systemd_dir/3proxy.service.d/visp.conf
-
-    # Stop and disable the old proxy before Squid claims its explicit listener.
-    if systemctl is-active --quiet 3proxy.service; then
-        systemctl stop 3proxy.service || fail 'Could not stop the existing 3proxy service.'
-    fi
-    if systemctl is-enabled --quiet 3proxy.service; then
-        systemctl disable 3proxy.service || fail 'Could not disable the existing 3proxy service.'
-    fi
-
-    # Remove only the repository and drop-in symlinks created by this project.
-    if [[ -L "$legacy_repo" ]] && \
-       [[ "$(readlink "$legacy_repo")" == "$APP_DIR/etc/apt/sources.list.d/3proxy.sources" ]]; then
-        rm -f -- "$legacy_repo"
-    fi
-    if [[ -L "$legacy_dropin" ]] && \
-       [[ "$(readlink "$legacy_dropin")" == "$APP_DIR/etc/systemd/3proxy.service.d/visp.conf" ]]; then
-        rm -f -- "$legacy_dropin"
-    fi
-
-    # The old repository embedded its signing key in the .sources file, so
-    # removing the project-owned source link also removes that key integration.
-    if [[ -d "$systemd_dir/3proxy.service.d" ]]; then
-        rmdir "$systemd_dir/3proxy.service.d" 2>/dev/null || true
-    fi
-    if dpkg-query -s 3proxy >/dev/null 2>&1; then
-        echo 'Purging the existing 3proxy package'
-        DEBIAN_FRONTEND=noninteractive apt-get purge -y 3proxy || \
-            fail 'Could not purge the existing 3proxy package.'
-    fi
 
     if systemctl is-active --quiet lighttpd.service; then
         systemctl stop lighttpd.service || fail 'Could not stop the existing lighttpd service.'
@@ -282,10 +286,6 @@ configure_visp() {
     # cannot start either service before the vISP configuration is active.
     systemctl mask lighttpd.service || fail 'Could not mask lighttpd during installation.'
     systemctl mask squid.service || fail 'Could not mask Squid during installation.'
-    apt-get update --error-on=any
-    echo 'Installing lighttpd and Squid from the Raspberry Pi OS repository'
-    DEBIAN_FRONTEND=noninteractive apt-get install -y lighttpd squid || \
-        fail 'Web server package installation failed.'
 
     chown root:root "$APP_DIR/etc/squid/squid.conf" \
         "$APP_DIR/etc/systemd/squid.service.d/visp.conf"
@@ -320,19 +320,69 @@ activate_virtual_modems() {
     echo 'Connected USB serial adapters activated'
 }
 
-(($# == 0)) || fail 'Usage: sudo bash setup.sh'
+bootstrap() {
+    local self=$1 snapshot
+
+    # Preserve the running installer before replacing project files.
+    if [[ "$self" == "$APP_DIR/"* ]]; then
+        snapshot=$(mktemp /tmp/vmodem-setup.XXXXXX) || fail 'Could not create bootstrap snapshot.'
+        trap "rm -f -- '$snapshot'" EXIT
+        cp -- "$self" "$snapshot"
+        exec /bin/bash "$snapshot" --bootstrap
+    fi
+
+    update_and_install
+}
+
+update_and_install() {
+    # Only Git is needed before handing over to the updated installer.
+    if ! command -v git >/dev/null 2>&1; then
+        apt-get update --error-on=any
+        DEBIAN_FRONTEND=noninteractive apt-get install -y git || \
+            fail 'Could not install Git.'
+    fi
+
+    fetch_project
+    echo 'Continuing with the updated installer'
+    exec /bin/bash "$APP_DIR/setup.sh" --install
+}
+
+install_project() {
+    check_dependencies
+    check_project
+    configure_pigpiod
+    configure_vmodem
+    configure_visp
+    activate_virtual_modems
+
+    echo 'Setup complete.'
+}
+
+(($# <= 1)) || fail 'Usage: sudo bash setup.sh'
 ((EUID == 0)) || fail 'Run as root: sudo bash setup.sh'
 check_os
+
+# Resolve the script path before changing the working directory.
+self=$(readlink -f -- "${BASH_SOURCE[0]}") || fail 'Could not resolve installer path.'
 
 # The working directory may be removed during a legacy migration.
 cd /
 
-check_dependencies
-fetch_project
-check_project
-configure_pigpiod
-configure_vmodem
-configure_visp
-activate_virtual_modems
-
-echo 'Setup complete.'
+case "${1:-}" in
+    '')
+        bootstrap "$self"
+        ;;
+    --bootstrap)
+        [[ "$self" == /tmp/vmodem-setup.* ]] || fail 'Invalid bootstrap context.'
+        # Bash is already reading the snapshot through an open descriptor.
+        rm -f -- "$self"
+        update_and_install
+        ;;
+    --install)
+        [[ "$self" == "$APP_DIR/setup.sh" ]] || fail 'Invalid installation context.'
+        install_project
+        ;;
+    *)
+        fail 'Usage: sudo bash setup.sh'
+        ;;
+esac
