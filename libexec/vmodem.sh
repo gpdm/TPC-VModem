@@ -422,7 +422,7 @@ vmodem_exit () {
 }
 
 # Trap all EXIT conditions
-trap modem_exit EXIT
+trap vmodem_exit EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 trap 'exit 129' HUP
