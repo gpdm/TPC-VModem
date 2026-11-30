@@ -6,6 +6,8 @@ systemctl list-units --all 'vmodem*'
 echo "=== Infrastructure Services ==="
 systemctl status vmodem-network.service --no-pager
 systemctl status vmodem-soundd.service --no-pager
+systemctl status vmodem-soundd_pigpio.service --no-pager
+systemctl status vmodem-soundd_lgpio.service --no-pager
 systemctl status vmodem-dns@dnsresolver.service --no-pager
 systemctl status vmodem-dns@dnsproxy.service --no-pager
 systemctl status squid.service --no-pager

@@ -241,7 +241,8 @@ configure_vmodem() {
     # install systemd and udev rules for dynamic VModem
     ln -sfn "${APP_DIR}/etc/systemd/vmodem@.service" "${SYSTEMD_SYSTEM_DIR}/vmodem@.service"
     ln -sfn "${APP_DIR}/etc/systemd/vmodem-network.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-network.service"
-    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd.service"
+    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_pigpio.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_pigpio.service"
+    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_lgpio.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_lgpio.service"
     ln -sfn "${APP_DIR}/etc/systemd/vmodem-dns@.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-dns@.service"
     ln -sfn "${APP_DIR}/etc/udev/99-vmodem.rules" "${udev_rules_dir}/99-vmodem.rules"
 
@@ -253,6 +254,11 @@ configure_vmodem() {
     echo 'PPP proxy and traffic shaper hooks installed'
 
     systemctl daemon-reload
+    systemctl stop vmodem-soundd.service >/dev/null 2>&1 || true
+    systemctl disable vmodem-soundd.service >/dev/null 2>&1 || true
+    systemctl disable vmodem-soundd_lgpio.service >/dev/null 2>&1 || true
+    rm -f -- "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd.service"
+    systemctl enable vmodem-soundd_pigpio.service
     udevadm control --reload-rules || fail 'Could not reload udev rules.'
     echo 'Dynamic VModem service template and udev rules installed'
 }

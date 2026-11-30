@@ -1,0 +1,26 @@
+# TPC-VModem - shared pigpio audio daemon
+# Gianpaolo Del Matto (THE PHINTAGE COLLECTOR), 2026
+#
+# License: Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+# https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+[Unit]
+Description=TPC-VModem shared pigpio audio daemon
+Requires=pigpiod.service
+After=pigpiod.service
+Conflicts=vmodem-soundd_lgpio.service
+Before=vmodem-soundd_lgpio.service
+StopWhenUnneeded=yes
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vmodem/libexec
+RuntimeDirectory=vmodem
+ExecStart=/usr/bin/python3 /opt/vmodem/libexec/vmodem-soundd_pigpio.py --daemon
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+LogNamespace=vmodem
+
+[Install]
+Alias=vmodem-soundd.service

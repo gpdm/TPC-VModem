@@ -56,7 +56,7 @@ Each adapter gets its own modem instance, while networking and audio are shared 
              Unix socket
           /run/vmodem/sound.sock
                    |
-            vmodem-soundd.py
+            vmodem-soundd_pigpio.py
           (audio + FIFO reader)
                    |
                 pigpiod
@@ -70,7 +70,7 @@ Each adapter gets its own modem instance, while networking and audio are shared 
   vmodem-shaper.sh:         PPP traffic shaping
 ```
 
-* The `99-vmodem.rules` udev rules start `vmodem@ttyUSB0.service`, `vmodem@ttyUSB1.service` and so on when adapters appear. The modem instances depend on `pigpiod`, `vmodem-network.service` and `vmodem-soundd.service`. systemd starts those shared services when needed. Removing a USB serial adapter stops its vmodem instance.
+* The `99-vmodem.rules` udev rules start `vmodem@ttyUSB0.service`, `vmodem@ttyUSB1.service` and so on when adapters appear. The modem instances depend on `vmodem-network.service` and `vmodem-soundd.service`. The pigpio sound variant additionally depends on `pigpiod`. systemd starts those shared services when needed. Removing a USB serial adapter stops its vmodem instance.
 
 * `vmodem.sh` handles Hayes commands, modem settings and dialing. A number specific `NUMBER.sh` takes precedence, otherwise the call is handed over to `ppp.sh`.
 
@@ -159,7 +159,7 @@ Explicit proxy configuration remains available at `proxy.visp.test:80` or
 
 All audio is generated directly through Raspberry Pi GPIO18, using `pigpiod`. No sound card is needed. The V.34 handshake uses a prepared audio cache, while PPP line noise is either synthesized live or played from a precomputed cache on the original Raspberry Pi 1.
 
-`vmodem-soundd.py` is the central audio daemon. It generates dial tone, DTMF, ringback and the V.34 handshake, and also contains the PPP noise reader. Clients communicate through `/run/vmodem/sound.sock`. The daemon owns GPIO18 and makes sure only one sound sequence uses it at a time. If the audio output is busy, PPP recording can continue without sound.
+`vmodem-soundd_pigpio.py` is the default pigpio audio implementation. `vmodem-soundd_lgpio.py` is the alternative lgpio implementation. They provide the central audio daemon behaviour, including dial tone, DTMF, ringback, V.34 handshake and the PPP noise reader. Clients communicate through `/run/vmodem/sound.sock`. The active daemon owns GPIO18 and makes sure only one sound sequence uses it at a time. If the audio output is busy, PPP recording can continue without sound.
 
 During PPP, `pppd` writes its record stream into a FIFO. The daemon reads that stream and uses the traffic to influence the simulated modem noise. After the sound has stopped, the reader keeps draining the FIFO until the PPP session ends. Otherwise `pppd` could get stuck writing to it.
 
@@ -190,8 +190,8 @@ cd /opt/vmodem/bin
 The sound daemon has two explicit modes:
 
 ```bash
-python3 /opt/vmodem/libexec/vmodem-soundd.py --daemon
-python3 /opt/vmodem/libexec/vmodem-soundd.py --prepare-noise-cache
+python3 /opt/vmodem/libexec/vmodem-soundd_pigpio.py --daemon
+python3 /opt/vmodem/libexec/vmodem-soundd_pigpio.py --prepare-noise-cache
 ```
 
 The first runs the server in the foreground (normally started by systemd).

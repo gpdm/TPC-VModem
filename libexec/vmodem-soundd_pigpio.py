@@ -584,7 +584,7 @@ def load_cache(report_errors=True):
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if report_errors:
             print(f'vmodem-soundd: sound cache missing or invalid ({exc}).\n'
-                  'Run once: python3 vmodem-soundd.py --prepare-noise-cache\n'
+                  'Run once: python3 vmodem-soundd_pigpio.py --prepare-noise-cache\n'
                   'PPP recording will still be drained safely.', file=sys.stderr)
         return None
 
