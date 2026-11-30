@@ -337,17 +337,6 @@ configure_vmodem() {
         fi
     fi
 
-    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_lgpio.service" \
-        "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_lgpio.service" ||
-        fail 'Could not install vmodem-soundd_lgpio.service.'
-    if ((PIGPIO_SUPPORTED)); then
-        ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_pigpio.service" "$sound_pigpio_unit" ||
-            fail 'Could not install vmodem-soundd_pigpio.service.'
-    fi
-    if ! systemctl daemon-reload; then
-        fail 'Could not reload systemd after installing the sound daemon units.'
-    fi
-
     disable_sound_unit vmodem-soundd_pigpio.service
     disable_sound_unit vmodem-soundd_lgpio.service
     if [[ -e "$sound_alias" || -L "$sound_alias" ]]; then
@@ -357,6 +346,17 @@ configure_vmodem() {
     if (( ! PIGPIO_SUPPORTED)); then
         rm -f -- "$sound_pigpio_unit" ||
             fail 'Could not remove the obsolete vmodem-soundd_pigpio.service unit symlink.'
+    fi
+
+    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_lgpio.service" \
+        "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_lgpio.service" ||
+        fail 'Could not install vmodem-soundd_lgpio.service.'
+    if ((PIGPIO_SUPPORTED)); then
+        ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_pigpio.service" "$sound_pigpio_unit" ||
+            fail 'Could not install vmodem-soundd_pigpio.service.'
+    fi
+    if ! systemctl daemon-reload; then
+        fail 'Could not reload systemd after installing the sound daemon units.'
     fi
 
     # Secure the symlink target and its project-owned parent directories.
