@@ -422,7 +422,9 @@ def reply(conn, message):
 
 # PPP data audio. Synthesis and record format derive from ppp_noise.py.
 def needs_cache():
-    return model.startswith('Raspberry Pi Model ')
+    return (model.startswith('Raspberry Pi Model ') or
+            (model.startswith('Raspberry Pi Zero') and
+             'Raspberry Pi Zero 2' not in model))
 
 NOISE_SECONDS = 6.0
 SAMPLE_RATE = 20000

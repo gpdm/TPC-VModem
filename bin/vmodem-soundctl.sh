@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TPC VModem audio daemon test client.
+# TPC-VModem audio daemon test client.
 # Requires socat. The lease is bound to the socket connection.
 
 set -u

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# TPC-VModem configuration script.
+# Provides an interactive setup interface for TPC-VModem configuration
+# on the SSH console/terminal rather than a USB serial console.
 
 config_appdir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
 source "$config_appdir/lib/vmodem/common.inc" || exit 1

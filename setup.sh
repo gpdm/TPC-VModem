@@ -20,19 +20,72 @@ GIT_REPO=https://github.com/gpdm/TPC-VModem.git
 GIT_BRANCH=v2
 SYSTEMD_BASE_DIR=/etc/systemd
 SYSTEMD_SYSTEM_DIR=${SYSTEMD_BASE_DIR}/system
+OS_ID=
+OS_VERSION=
+OS_CODENAME=
+PI_MODEL=
+PI_GENERATION=0
+PIGPIO_SUPPORTED=0
+SOUND_BACKEND=
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 check_os() {
-    # Only Debian 12 (Bookworm) is supported: pigpiod is no longer
-    # available as a package on Debian 13 (Trixie).
-    # see also Issue #1 on https://github.com/gpdm/TPC-VModem/issues
+    # Shared platform.inc detection must remain synchronized with this implementation.
+    # Central OS detection for package and service selection.
     [[ -r /etc/os-release ]] || fail 'Cannot detect the operating system (/etc/os-release is missing).'
     . /etc/os-release
-    [[ ":${ID:-}:${ID_LIKE:-}:" == *debian* ]] || \
+    OS_ID=${ID:-}
+    OS_VERSION=${VERSION_ID:-}
+    OS_CODENAME=${VERSION_CODENAME:-}
+    [[ ":${OS_ID}:${ID_LIKE:-}:" == *debian* ]] || \
         fail "Unsupported operating system '${ID:-unknown}': a Debian-based system is required."
-    [[ "${VERSION_ID:-}" == 12 ]] || \
-        fail "Unsupported Debian version '${VERSION_ID:-unknown}': only Debian 12 (Bookworm) is supported at this time."
+    [[ "${OS_VERSION}" == 12 || "${OS_VERSION}" == 13 ]] || \
+        fail "Unsupported Debian version '${OS_VERSION:-unknown}': only Debian 12 (Bookworm) and 13 (Trixie) are supported."
+}
+
+detect_pi_platform() {
+    # Shared lib/vmodem/platform.inc detection must remain synchronized with this implementation.
+    # setup.sh can't rely on an external include during initial setup.
+    PI_MODEL=Unknown
+    if [[ -r /proc/device-tree/model ]]; then
+        PI_MODEL=$(tr -d '\000' < /proc/device-tree/model)
+    fi
+
+    if [[ "$PI_MODEL" == *"Raspberry Pi 500"* ]]; then
+        PI_GENERATION=5
+    elif [[ "$PI_MODEL" == *"Raspberry Pi Compute Module 5"* || "$PI_MODEL" == *"Compute Module 5"* ]]; then
+        PI_GENERATION=5
+    elif [[ "$PI_MODEL" == *"Raspberry Pi 5"* ]]; then
+        PI_GENERATION=5
+    elif [[ "$PI_MODEL" == *"Raspberry Pi 400"* ]]; then
+        PI_GENERATION=4
+    elif [[ "$PI_MODEL" == *"Raspberry Pi 4"* ]]; then
+        PI_GENERATION=4
+    elif [[ "$PI_MODEL" == *"Raspberry Pi Compute Module 4"* || "$PI_MODEL" == *"Compute Module 4"* ]]; then
+        PI_GENERATION=4
+    elif [[ "$PI_MODEL" == *"Raspberry Pi 3"* || "$PI_MODEL" == *"Raspberry Pi Zero 2"* ]]; then
+        PI_GENERATION=3
+    elif [[ "$PI_MODEL" == *"Raspberry Pi Compute Module 3"* || "$PI_MODEL" == *"Compute Module 3"* ]]; then
+        PI_GENERATION=3
+    elif [[ "$PI_MODEL" == *"Raspberry Pi 2"* ]]; then
+        PI_GENERATION=2
+    elif [[ "$PI_MODEL" == *"Raspberry Pi Compute Module 1"* || "$PI_MODEL" == *"Compute Module 1"* ]]; then
+        PI_GENERATION=1
+    elif [[ "$PI_MODEL" == *"Raspberry Pi Zero"* ]]; then
+        PI_GENERATION=1
+    elif [[ "$PI_MODEL" == *"Raspberry Pi Model "* ]]; then
+        PI_GENERATION=1
+    else
+        PI_GENERATION=0
+    fi
+
+    PIGPIO_SUPPORTED=0
+    if [[ "$OS_VERSION" == 12 ]] &&
+       [[ "$PI_GENERATION" == 1 || "$PI_GENERATION" == 2 ||
+          "$PI_GENERATION" == 3 || "$PI_GENERATION" == 4 ]]; then
+        PIGPIO_SUPPORTED=1
+    fi
 }
 
 fetch_project() {
@@ -85,7 +138,7 @@ check_dependencies() {
 
     # Check everything once, then install all missing packages together.
     # format is: program:package
-    for entry in python3:python3 pigpiod:pigpio pppd:ppp \
+    for entry in python3:python3 pppd:ppp \
                  nft:nftables xxd:xxd stty:coreutils sysctl:procps \
                  /usr/lib/cni/host-local:containernetworking-plugins \
                  /usr/sbin/dnsmasq:dnsmasq-base \
@@ -96,9 +149,15 @@ check_dependencies() {
         command -v "$program" >/dev/null 2>&1 || needed+=("$package")
     done
 
-    if ! command -v python3 >/dev/null 2>&1 || \
-       ! python3 -c 'import pigpio' >/dev/null 2>&1; then
-        needed+=(python3-pigpio)
+    if ! python3 -c 'import lgpio' >/dev/null 2>&1; then
+        needed+=(python3-lgpio)
+    fi
+
+    if ((PIGPIO_SUPPORTED)); then
+        command -v pigpiod >/dev/null 2>&1 || needed+=(pigpio)
+        if ! python3 -c 'import pigpio' >/dev/null 2>&1; then
+            needed+=(python3-pigpio)
+        fi
     fi
 
     if ((${#needed[@]})); then
@@ -110,8 +169,11 @@ check_dependencies() {
         echo 'System dependencies: OK'
     fi
 
-    # Functional check after installation: catch Python environment mismatches.
-    python3 -c 'import pigpio' || fail 'Python cannot import pigpio.'
+    # Functional checks after installation.
+    python3 -c 'import lgpio' || fail 'Python cannot import lgpio.'
+    if ((PIGPIO_SUPPORTED)); then
+        python3 -c 'import pigpio' || fail 'Python cannot import pigpio.'
+    fi
 }
 
 check_project() {
@@ -174,6 +236,7 @@ check_project() {
 }
 
 configure_pigpiod() {
+    ((PIGPIO_SUPPORTED)) || return 0
     echo '[4/7] Configuring pigpiod'
     local pigpiod_bin config attempt
     local pigpiod_override_file=${SYSTEMD_SYSTEM_DIR}/pigpiod.service.d/zz-tpc-vmodem.conf
@@ -219,11 +282,82 @@ UNIT
     echo 'WARN: pigpiod did not become reachable. Check: journalctl -u pigpiod -n 30'
 }
 
+resolve_sound_backend() {
+    local unit_id load_state
+    load_state=$(systemctl show vmodem-soundd.service --property=LoadState --value 2>/dev/null || true)
+    if [[ "$load_state" == loaded ]]; then
+        unit_id=$(systemctl show vmodem-soundd.service --property=Id --value 2>/dev/null || true)
+        case "$unit_id" in
+            vmodem-soundd_pigpio.service) echo pigpio ;;
+            vmodem-soundd_lgpio.service) echo lgpio ;;
+            *) echo '' ;;
+        esac
+    else
+        echo ''
+    fi
+}
+
+disable_sound_unit() {
+    local unit=$1 load_state
+    load_state=$(systemctl show "$unit" --property=LoadState --value 2>/dev/null || true)
+    case "$load_state" in
+        not-found) return 0 ;;
+    esac
+    if ! systemctl disable "$unit" >/dev/null 2>&1; then
+        fail "Could not disable $unit."
+    fi
+}
+
 configure_vmodem() {
     echo '[5/7] Installing dynamic VModem systemd services'
     local udev_rules_dir=/etc/udev/rules.d
     local nm_dir=${APP_DIR}/etc/NetworkManager/system-connections
     local nm_profile=$nm_dir/visp-infrastructure.nmconnection
+    local sound_pigpio_unit=${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_pigpio.service
+    local sound_alias=${SYSTEMD_SYSTEM_DIR}/vmodem-soundd.service
+    local cache_file=${APP_DIR}/libexec/ppp_noise_cache_v2.json.gz
+    local resolved_backend
+    local load_state
+
+    # Preserve a supported backend selection; unsupported platforms use lgpio.
+    resolved_backend=$(resolve_sound_backend)
+    if ((PIGPIO_SUPPORTED)); then
+        case "$resolved_backend" in
+            lgpio|pigpio) SOUND_BACKEND=$resolved_backend ;;
+            *) SOUND_BACKEND=pigpio ;;
+        esac
+    else
+        SOUND_BACKEND=lgpio
+    fi
+
+    load_state=$(systemctl show vmodem-soundd.service --property=LoadState --value 2>/dev/null || true)
+    if [[ "$load_state" == loaded ]]; then
+        if ! systemctl stop vmodem-soundd.service; then
+            fail 'Could not stop the existing vmodem-soundd.service.'
+        fi
+    fi
+
+    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_lgpio.service" \
+        "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_lgpio.service" ||
+        fail 'Could not install vmodem-soundd_lgpio.service.'
+    if ((PIGPIO_SUPPORTED)); then
+        ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_pigpio.service" "$sound_pigpio_unit" ||
+            fail 'Could not install vmodem-soundd_pigpio.service.'
+    fi
+    if ! systemctl daemon-reload; then
+        fail 'Could not reload systemd after installing the sound daemon units.'
+    fi
+
+    disable_sound_unit vmodem-soundd_pigpio.service
+    disable_sound_unit vmodem-soundd_lgpio.service
+    if [[ -e "$sound_alias" || -L "$sound_alias" ]]; then
+        rm -f -- "$sound_alias" ||
+            fail 'Could not remove the obsolete vmodem-soundd.service unit or alias.'
+    fi
+    if (( ! PIGPIO_SUPPORTED)); then
+        rm -f -- "$sound_pigpio_unit" ||
+            fail 'Could not remove the obsolete vmodem-soundd_pigpio.service unit symlink.'
+    fi
 
     # Secure the symlink target and its project-owned parent directories.
     chown root:root "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/NetworkManager" "$nm_dir" "$nm_profile"
@@ -241,8 +375,6 @@ configure_vmodem() {
     # install systemd and udev rules for dynamic VModem
     ln -sfn "${APP_DIR}/etc/systemd/vmodem@.service" "${SYSTEMD_SYSTEM_DIR}/vmodem@.service"
     ln -sfn "${APP_DIR}/etc/systemd/vmodem-network.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-network.service"
-    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_pigpio.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_pigpio.service"
-    ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_lgpio.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_lgpio.service"
     ln -sfn "${APP_DIR}/etc/systemd/vmodem-dns@.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-dns@.service"
     ln -sfn "${APP_DIR}/etc/udev/99-vmodem.rules" "${udev_rules_dir}/99-vmodem.rules"
 
@@ -253,12 +385,24 @@ configure_vmodem() {
     ln -sfn "${APP_DIR}/libexec/vmodem-shaper.sh" /etc/ppp/ip-down.d/00-vmodem-shaper
     echo 'PPP proxy and traffic shaper hooks installed'
 
-    systemctl daemon-reload
-    systemctl stop vmodem-soundd.service >/dev/null 2>&1 || true
-    systemctl disable vmodem-soundd.service >/dev/null 2>&1 || true
-    systemctl disable vmodem-soundd_lgpio.service >/dev/null 2>&1 || true
-    rm -f -- "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd.service"
-    systemctl enable vmodem-soundd_pigpio.service
+    if [[ ( "$PI_MODEL" == *"Raspberry Pi Model "* ||
+            ( "$PI_MODEL" == *"Raspberry Pi Zero"* &&
+              "$PI_MODEL" != *"Raspberry Pi Zero 2"* ) ) &&
+          ! -f "$cache_file" ]]; then
+        echo 'Preparing Raspberry Pi 1 or Zero PPP noise cache'
+        if [[ "$SOUND_BACKEND" == pigpio ]]; then
+            python3 "${APP_DIR}/libexec/vmodem-soundd_pigpio.py" --prepare-noise-cache
+        else
+            python3 "${APP_DIR}/libexec/vmodem-soundd_lgpio.py" --prepare-noise-cache
+        fi
+    fi
+
+    if ! systemctl daemon-reload; then
+        fail 'Could not reload systemd after installing the sound daemon units.'
+    fi
+    if ! systemctl enable "vmodem-soundd_${SOUND_BACKEND}.service"; then
+        fail "Could not enable vmodem-soundd_${SOUND_BACKEND}.service."
+    fi
     udevadm control --reload-rules || fail 'Could not reload udev rules.'
     echo 'Dynamic VModem service template and udev rules installed'
 }
@@ -350,7 +494,9 @@ update_and_install() {
 install_project() {
     check_dependencies
     check_project
-    configure_pigpiod
+    if ((PIGPIO_SUPPORTED)); then
+        configure_pigpiod
+    fi
     configure_vmodem
     configure_visp
     activate_virtual_modems
@@ -361,6 +507,7 @@ install_project() {
 (($# <= 1)) || fail 'Usage: sudo bash setup.sh'
 ((EUID == 0)) || fail 'Run as root: sudo bash setup.sh'
 check_os
+detect_pi_platform
 
 # Resolve the script path before changing the working directory.
 self=$(readlink -f -- "${BASH_SOURCE[0]}") || fail 'Could not resolve installer path.'
