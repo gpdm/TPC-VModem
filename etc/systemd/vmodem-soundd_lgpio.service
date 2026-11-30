@@ -11,8 +11,12 @@ StopWhenUnneeded=yes
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/vmodem/libexec
+User=vmodem-audio
+Group=vmodem-audio
+SupplementaryGroups=gpio
 RuntimeDirectory=vmodem
+RuntimeDirectoryMode=0750
+WorkingDirectory=/run/vmodem
 ExecStart=/usr/bin/python3 /opt/vmodem/libexec/vmodem-soundd_lgpio.py --daemon
 Restart=on-failure
 RestartSec=5

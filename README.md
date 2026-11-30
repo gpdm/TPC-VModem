@@ -204,10 +204,10 @@ For testing there is also `vmodem-soundctl.sh`, a small shell client for the aud
 
 ```bash
 cd /opt/vmodem/bin
-./vmodem-soundctl.sh dialtone 2
-./vmodem-soundctl.sh dtmf 12345
-./vmodem-soundctl.sh v34
-./vmodem-soundctl.sh acquire
+sudo ./vmodem-soundctl.sh dialtone 2
+sudo ./vmodem-soundctl.sh dtmf 12345
+sudo ./vmodem-soundctl.sh v34
+sudo ./vmodem-soundctl.sh acquire
 ```
 
 Both sound daemon implementations provide two explicit modes: `--daemon` runs the server in the foreground (normally started by systemd), and `--prepare-noise-cache` prepares the shared PPP noise cache for Raspberry Pi 1 and first generation Zero models. Setup prepares the cache automatically when needed.

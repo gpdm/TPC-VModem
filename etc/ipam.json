@@ -13,6 +13,6 @@
         }
       ]
     ],
-    "dataDir": "/run/vmodem/ipam"
+    "dataDir": "/run/vmodem-ipam"
   }
 }

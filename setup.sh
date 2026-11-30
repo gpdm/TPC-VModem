@@ -293,6 +293,37 @@ resolve_sound_backend() {
     esac
 }
 
+configure_audio_account() {
+    # Use a dedicated, non-login account for both audio backends.
+    if ! getent group vmodem-audio >/dev/null; then
+        groupadd --system vmodem-audio || fail 'Could not create the audio group.'
+    fi
+    if ! getent passwd vmodem-audio >/dev/null; then
+        useradd --system --gid vmodem-audio --no-create-home \
+            --home-dir /nonexistent --shell /usr/sbin/nologin vmodem-audio ||
+            fail 'Could not create the audio user.'
+    fi
+    [[ $(id -u vmodem-audio) != 0 && $(id -g vmodem-audio) != 0 &&
+       $(id -gn vmodem-audio) == vmodem-audio ]] ||
+        fail 'Existing vmodem-audio account has unexpected privileges or group.'
+
+    # lgpio uses the GPIO device permissions supplied by Raspberry Pi OS.
+    # Only its systemd unit receives membership in the gpio group.
+    getent group gpio >/dev/null || fail 'GPIO group missing; check Raspberry Pi OS GPIO device configuration.'
+
+    # The service must be able to read its code and audio caches, but not
+    # modify the installation. Its writable directory is managed by systemd.
+    chown root:root "${APP_DIR}/libexec" "${APP_DIR}/share" \
+        "${APP_DIR}/libexec/vmodem-soundd_lgpio.py" \
+        "${APP_DIR}/libexec/vmodem-soundd_pigpio.py" \
+        "${APP_DIR}/share/v34_sound_v2.bin.gz"
+    chmod 755 "${APP_DIR}/libexec" "${APP_DIR}/share" \
+        "${APP_DIR}/libexec/vmodem-soundd_lgpio.py" \
+        "${APP_DIR}/libexec/vmodem-soundd_pigpio.py"
+    chmod 644 "${APP_DIR}/share/v34_sound_v2.bin.gz"
+    echo 'Audio service account: vmodem-audio'
+}
+
 configure_vmodem() {
     echo '[5/7] Installing dynamic VModem systemd services'
     local udev_rules_dir=/etc/udev/rules.d
@@ -318,6 +349,8 @@ configure_vmodem() {
             systemctl stop "$unit" || fail "Could not stop $unit."
         fi
     done
+
+    configure_audio_account
 
     # Install supported sound daemon units.
     ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_lgpio.service" \
@@ -351,6 +384,12 @@ configure_vmodem() {
           ! -f "$cache_file" ]]; then
         echo 'Preparing Raspberry Pi 1 or Zero PPP noise cache'
         python3 "${APP_DIR}/libexec/vmodem-soundd_${SOUND_BACKEND}.py" --prepare-noise-cache
+    fi
+
+    # The optional noise cache is prepared by root and read by either backend.
+    if [[ -f "$cache_file" ]]; then
+        chown root:root "$cache_file"
+        chmod 644 "$cache_file"
     fi
 
     # Configure NetworkManager infrastructure.

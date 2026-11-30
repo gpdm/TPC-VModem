@@ -14,6 +14,9 @@ StopWhenUnneeded=yes
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Keep root-managed IP allocation state separate from the audio runtime.
+RuntimeDirectory=vmodem-ipam
+RuntimeDirectoryMode=0700
 WorkingDirectory=/opt/vmodem/libexec
 ExecStartPre=/usr/sbin/nft -f /opt/vmodem/etc/nftables/subscriber.nft
 ExecStartPre=/usr/sbin/nft -f /opt/vmodem/etc/nftables/visp.nft

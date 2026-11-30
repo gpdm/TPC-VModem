@@ -151,8 +151,12 @@ fi
 
 pppd_record_options=()
 if [[ -n "$noise_duration" ]]; then
-  if ! mkfifo "$recordfifo"; then
-    printf 'ERROR: Unable to create PPP record FIFO.\n' >&2
+  # pppd writes as root; the unprivileged audio daemon opens the FIFO
+  # read/write. Do not expose the recorded PPP stream to other users.
+  if ! mkfifo -m 0600 "$recordfifo" ||
+     ! chgrp vmodem-audio "$recordfifo" ||
+     ! chmod 0660 "$recordfifo"; then
+    printf 'ERROR: Unable to create or set permissions on PPP record FIFO.\n' >&2
     exit 1
   fi
 
