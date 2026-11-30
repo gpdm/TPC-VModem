@@ -283,29 +283,14 @@ UNIT
 }
 
 resolve_sound_backend() {
-    local unit_id load_state
-    load_state=$(systemctl show vmodem-soundd.service --property=LoadState --value 2>/dev/null || true)
-    if [[ "$load_state" == loaded ]]; then
-        unit_id=$(systemctl show vmodem-soundd.service --property=Id --value 2>/dev/null || true)
-        case "$unit_id" in
-            vmodem-soundd_pigpio.service) echo pigpio ;;
-            vmodem-soundd_lgpio.service) echo lgpio ;;
-            *) echo '' ;;
-        esac
-    else
-        echo ''
-    fi
-}
-
-disable_sound_unit() {
-    local unit=$1 load_state
-    load_state=$(systemctl show "$unit" --property=LoadState --value 2>/dev/null || true)
-    case "$load_state" in
-        not-found) return 0 ;;
+    local alias_target
+    # Also recognize aliases created by the affected systemd versions.
+    alias_target=$(readlink -- "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd.service" 2>/dev/null || true)
+    case "${alias_target##*/}" in
+        vmodem-soundd_pigpio.service) echo pigpio ;;
+        vmodem-soundd_lgpio.service) echo lgpio ;;
+        *) echo '' ;;
     esac
-    if ! systemctl disable "$unit" >/dev/null 2>&1; then
-        fail "Could not disable $unit."
-    fi
 }
 
 configure_vmodem() {
@@ -313,66 +298,75 @@ configure_vmodem() {
     local udev_rules_dir=/etc/udev/rules.d
     local nm_dir=${APP_DIR}/etc/NetworkManager/system-connections
     local nm_profile=$nm_dir/visp-infrastructure.nmconnection
-    local sound_pigpio_unit=${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_pigpio.service
-    local sound_alias=${SYSTEMD_SYSTEM_DIR}/vmodem-soundd.service
     local cache_file=${APP_DIR}/libexec/ppp_noise_cache_v2.json.gz
-    local resolved_backend
-    local load_state
+    local unit
 
-    # Preserve a supported backend selection; unsupported platforms use lgpio.
-    resolved_backend=$(resolve_sound_backend)
+    # Preserve a supported sound backend, otherwise select the platform default.
+    SOUND_BACKEND=$(resolve_sound_backend)
     if ((PIGPIO_SUPPORTED)); then
-        case "$resolved_backend" in
-            lgpio|pigpio) SOUND_BACKEND=$resolved_backend ;;
+        case "$SOUND_BACKEND" in
+            pigpio|lgpio) ;;
             *) SOUND_BACKEND=pigpio ;;
         esac
     else
         SOUND_BACKEND=lgpio
     fi
 
-    load_state=$(systemctl show vmodem-soundd.service --property=LoadState --value 2>/dev/null || true)
-    if [[ "$load_state" == loaded ]]; then
-        if ! systemctl stop vmodem-soundd.service; then
-            fail 'Could not stop the existing vmodem-soundd.service.'
+    # Stop existing sound daemons, including legacy independent unit identities.
+    for unit in vmodem-soundd.service vmodem-soundd_pigpio.service vmodem-soundd_lgpio.service; do
+        if systemctl is-active --quiet "$unit"; then
+            systemctl stop "$unit" || fail "Could not stop $unit."
         fi
-    fi
+    done
 
-    disable_sound_unit vmodem-soundd_pigpio.service
-    disable_sound_unit vmodem-soundd_lgpio.service
-    if [[ -e "$sound_alias" || -L "$sound_alias" ]]; then
-        rm -f -- "$sound_alias" ||
-            fail 'Could not remove the obsolete vmodem-soundd.service unit or alias.'
-    fi
-    if (( ! PIGPIO_SUPPORTED)); then
-        rm -f -- "$sound_pigpio_unit" ||
-            fail 'Could not remove the obsolete vmodem-soundd_pigpio.service unit symlink.'
-    fi
-
+    # Install supported sound daemon units.
     ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_lgpio.service" \
-        "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_lgpio.service" ||
-        fail 'Could not install vmodem-soundd_lgpio.service.'
+        "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_lgpio.service"
+
     if ((PIGPIO_SUPPORTED)); then
-        ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_pigpio.service" "$sound_pigpio_unit" ||
-            fail 'Could not install vmodem-soundd_pigpio.service.'
-    fi
-    if ! systemctl daemon-reload; then
-        fail 'Could not reload systemd after installing the sound daemon units.'
+        ln -sfn "${APP_DIR}/etc/systemd/vmodem-soundd_pigpio.service" \
+            "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_pigpio.service"
+    else
+        rm -f "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_pigpio.service"
     fi
 
-    # Secure the symlink target and its project-owned parent directories.
+    # Alias managed explicitly outside of systemctl, due to systemd issues
+    # in handling symlinks outside the /etc/systemd path correctly.
+    # References bugs:
+    # https://github.com/systemd/systemd/issues/33565
+    # https://github.com/systemd/systemd/issues/33513
+    # https://github.com/gpdm/TPC-VModem/issues/1
+    [[ -f "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd_${SOUND_BACKEND}.service" ]] ||
+        fail "Sound daemon unit vmodem-soundd_${SOUND_BACKEND}.service is missing."
+
+    ln -sfn "vmodem-soundd_${SOUND_BACKEND}.service" \
+        "${SYSTEMD_SYSTEM_DIR}/vmodem-soundd.service"
+
+    echo "Sound daemon backend: ${SOUND_BACKEND}"
+
+    # Prepare PPP noise cache for Raspberry Pi 1 and first generation Zero.
+    if [[ ( "$PI_MODEL" == *"Raspberry Pi Model "* ||
+            ( "$PI_MODEL" == *"Raspberry Pi Zero"* &&
+              "$PI_MODEL" != *"Raspberry Pi Zero 2"* ) ) &&
+          ! -f "$cache_file" ]]; then
+        echo 'Preparing Raspberry Pi 1 or Zero PPP noise cache'
+        python3 "${APP_DIR}/libexec/vmodem-soundd_${SOUND_BACKEND}.py" --prepare-noise-cache
+    fi
+
+    # Configure NetworkManager infrastructure.
     chown root:root "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/NetworkManager" "$nm_dir" "$nm_profile"
     chmod go-w "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/NetworkManager" "$nm_dir"
     chmod 600 "$nm_profile"
     ln -sfn "$nm_profile" /etc/NetworkManager/system-connections/visp-infrastructure.nmconnection
     nmcli connection reload || fail 'Could not reload NetworkManager profiles.'
 
-    # configure common logspace for vmodem
+    # Configure common logspace for VModem.
     ln -sfn "${APP_DIR}/etc/systemd/journald@vmodem.conf" "${SYSTEMD_BASE_DIR}/journald@vmodem.conf"
     if systemctl is-active --quiet systemd-journald@vmodem.service; then
         systemctl restart systemd-journald@vmodem.service
     fi
 
-    # install systemd and udev rules for dynamic VModem
+    # Install systemd units and udev rules for dynamic VModem.
     ln -sfn "${APP_DIR}/etc/systemd/vmodem@.service" "${SYSTEMD_SYSTEM_DIR}/vmodem@.service"
     ln -sfn "${APP_DIR}/etc/systemd/vmodem-network.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-network.service"
     ln -sfn "${APP_DIR}/etc/systemd/vmodem-dns@.service" "${SYSTEMD_SYSTEM_DIR}/vmodem-dns@.service"
@@ -385,25 +379,10 @@ configure_vmodem() {
     ln -sfn "${APP_DIR}/libexec/vmodem-shaper.sh" /etc/ppp/ip-down.d/00-vmodem-shaper
     echo 'PPP proxy and traffic shaper hooks installed'
 
-    if [[ ( "$PI_MODEL" == *"Raspberry Pi Model "* ||
-            ( "$PI_MODEL" == *"Raspberry Pi Zero"* &&
-              "$PI_MODEL" != *"Raspberry Pi Zero 2"* ) ) &&
-          ! -f "$cache_file" ]]; then
-        echo 'Preparing Raspberry Pi 1 or Zero PPP noise cache'
-        if [[ "$SOUND_BACKEND" == pigpio ]]; then
-            python3 "${APP_DIR}/libexec/vmodem-soundd_pigpio.py" --prepare-noise-cache
-        else
-            python3 "${APP_DIR}/libexec/vmodem-soundd_lgpio.py" --prepare-noise-cache
-        fi
-    fi
-
-    if ! systemctl daemon-reload; then
-        fail 'Could not reload systemd after installing the sound daemon units.'
-    fi
-    if ! systemctl enable "vmodem-soundd_${SOUND_BACKEND}.service"; then
-        fail "Could not enable vmodem-soundd_${SOUND_BACKEND}.service."
-    fi
+    # Reload systemd and udev after all files have been installed.
+    systemctl daemon-reload || fail 'Could not reload systemd.'
     udevadm control --reload-rules || fail 'Could not reload udev rules.'
+
     echo 'Dynamic VModem service template and udev rules installed'
 }
 

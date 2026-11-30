@@ -20,4 +20,10 @@ TimeoutStopSec=10
 LogNamespace=vmodem
 
 [Install]
+# Alias managed explicitly outside of systemctl, due to systemd issues
+# in handling symlinks outside the /etc/systemd path correctly.
+# References bugs:
+# https://github.com/systemd/systemd/issues/33565
+# https://github.com/systemd/systemd/issues/33513
+# https://github.com/gpdm/TPC-VModem/issues/1
 Alias=vmodem-soundd.service
