@@ -431,6 +431,113 @@ setup_select_port() {
   config_select_port "${devices[10#$selection-1]}" || return 1
 }
 
+# Audio backend selection is a console-only system operation.
+setup_audio_available() (
+  [[ "$1" == console ]] && (( EUID == 0 )) || return 1
+  source "$config_appdir/lib/vmodem/platform.inc" || return 1
+  detect_os_platform || return 1
+  detect_raspberry_pi_platform || return 1
+  (( PIGPIO_SUPPORTED )) &&
+    [[ -f /etc/systemd/system/vmodem-soundd_pigpio.service &&
+       -f /etc/systemd/system/vmodem-soundd_lgpio.service ]]
+)
+
+setup_audio_backend() {
+  local backend=$1 previous_alias=$2 output unit
+  local -a running=()
+
+  case "$backend" in
+    pigpio|lgpio) ;;
+    *) config_error 'Invalid audio backend.'; return 1 ;;
+  esac
+  [[ -f "/etc/systemd/system/vmodem-soundd_${backend}.service" ]] || {
+    config_error 'Selected audio backend unit is missing.'; return 1;
+  }
+
+  if ! output=$(systemctl list-units --type=service --state=active,activating,reloading --no-legend --no-pager --plain 'vmodem@*.service'); then
+    config_error 'Could not enumerate running modem instances.'; return 1
+  fi
+  while read -r unit _; do
+    [[ -n "$unit" ]] && running+=("$unit")
+  done <<< "$output"
+
+  if (( ${#running[@]} )) && ! systemctl stop "${running[@]}"; then
+    config_error 'Could not stop all modem instances.'
+    systemctl start "${running[@]}" || config_error 'Could not restore all modem instances.'
+    return 1
+  fi
+  for unit in vmodem-soundd.service vmodem-soundd_pigpio.service vmodem-soundd_lgpio.service; do
+    if systemctl is-active --quiet "$unit"; then
+      if ! systemctl stop "$unit"; then
+        config_error "Could not stop $unit."
+        if (( ${#running[@]} )); then
+          systemctl start "${running[@]}" || config_error 'Could not restore all modem instances.'
+        fi
+        return 1
+      fi
+    fi
+  done
+
+  # Alias managed explicitly outside of systemctl, due to systemd issues
+  # in handling symlinks outside the /etc/systemd path correctly.
+  # References bugs:
+  # https://github.com/systemd/systemd/issues/33565
+  # https://github.com/systemd/systemd/issues/33513
+  # https://github.com/gpdm/TPC-VModem/issues/1
+  if ln -sfn "vmodem-soundd_${backend}.service" /etc/systemd/system/vmodem-soundd.service &&
+     systemctl daemon-reload &&
+     { (( ${#running[@]} == 0 )) || systemctl start "${running[@]}"; }; then
+    sendtty "Audio backend selected: $backend.\n"
+    return 0
+  fi
+
+  config_error 'Backend switch failed; restoring previous alias.'
+  if (( ${#running[@]} )); then
+    systemctl stop "${running[@]}" || config_error 'Could not stop all modem instances during rollback.'
+  fi
+  for unit in vmodem-soundd.service vmodem-soundd_pigpio.service vmodem-soundd_lgpio.service; do
+    if systemctl is-active --quiet "$unit"; then
+      systemctl stop "$unit" || config_error "Could not stop $unit during rollback."
+    fi
+  done
+  if ln -sfn "$previous_alias" /etc/systemd/system/vmodem-soundd.service &&
+     systemctl daemon-reload &&
+     { (( ${#running[@]} == 0 )) || systemctl start "${running[@]}"; }; then
+    sendtty "Previous audio backend restored.\n"
+  else
+    config_error 'Rollback failed; check systemd services and the audio backend alias.'
+  fi
+  return 1
+}
+
+setup_audio_menu() {
+  local selection backend current previous_alias answer
+  if ! previous_alias=$(readlink /etc/systemd/system/vmodem-soundd.service); then
+    config_error 'Cannot determine current audio backend; run setup.sh first.'
+    return 0
+  fi
+  case "${previous_alias##*/}" in
+    vmodem-soundd_pigpio.service) current=pigpio ;;
+    vmodem-soundd_lgpio.service) current=lgpio ;;
+    *) config_error 'Unknown audio backend alias; run setup.sh first.'; return 0 ;;
+  esac
+  setup_prompt selection "\nGlobal Audio Backend\nCurrent backend: $current\n1. pigpio (hardware timing)\n2. lgpio (software timing)\n0. Cancel\nEnter your selection: " || return 1
+  case "$selection" in
+    1) backend=pigpio ;;
+    2) backend=lgpio ;;
+    0) return 0 ;;
+    *) sendtty "Invalid selection.\n"; return 0 ;;
+  esac
+  if [[ "$backend" == "$current" ]]; then
+    sendtty "Audio backend unchanged.\n"
+    return 0
+  fi
+  setup_prompt answer "Switch audio backend to $backend?\nThis will disconnect any active modem sessions. [y/N]: " || return 1
+  if [[ "$answer" == y || "$answer" == Y ]]; then
+    setup_audio_backend "$backend" "$previous_alias" || :
+  fi
+}
+
 vmodem_setup() {
   local frontend=$1 selection status
   config_load || return 1
@@ -439,19 +546,29 @@ vmodem_setup() {
     sendtty "1. Global Wi-Fi settings\n"
     sendtty "2. Global modem defaults\n"
     sendtty "3. Global LCP, PPP & IP defaults\n"
-    sendtty "4. Per-port modem settings\n"
-    sendtty "5. Per-port LCP & PPP defaults\n"
+    if setup_audio_available "$frontend"; then
+      sendtty "4. Global audio backend\n"
+    fi
+    sendtty "5. Per-port modem settings\n"
+    sendtty "6. Per-port LCP & PPP defaults\n"
     setup_prompt selection "0. Exit\nEnter your selection: " || return 1
     status=0
     case "$selection" in
       1) setup_wifi_menu || status=$? ;;
       2) setup_modem_menu global || status=$? ;;
       3) setup_ppp_menu global || status=$? ;;
-      4|5)
+      4)
+        if setup_audio_available "$frontend"; then
+          setup_audio_menu || status=$?
+        else
+          sendtty "Invalid selection.\n"
+        fi
+        ;;
+      5|6)
         if [[ "$frontend" == console ]]; then setup_select_port || return 1; fi
         if [[ -z "$config_port_file" ]]; then
           sendtty "No port selected.\n"
-        elif [[ "$selection" == 4 ]]; then setup_modem_menu port || status=$?
+        elif [[ "$selection" == 5 ]]; then setup_modem_menu port || status=$?
         else setup_ppp_menu port || status=$?; fi
         ;;
       0) sendtty "Exited setup.\n"; return 0 ;;
