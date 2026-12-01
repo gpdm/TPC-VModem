@@ -30,4 +30,5 @@ ExecStopPost=-/usr/bin/nmcli connection down id visp-infrastructure
 # Adding before deleting tolerates missing tables without hiding nft failures.
 ExecStopPost=/usr/sbin/nft "add table ip visp; delete table ip visp"
 ExecStopPost=/usr/sbin/nft "add table ip subscriber; delete table ip subscriber"
+ExecStopPost=/usr/sbin/nft "add table ip6 subscriber; delete table ip6 subscriber"
 LogNamespace=vmodem

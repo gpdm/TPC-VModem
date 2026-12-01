@@ -172,6 +172,7 @@ fi
 
 # Run PPP daemon and establish a link.
 pppd noauth nodetach "$pppd_modem_control" lock \
+  noipv6 \
   $pppd_proxyarp $pppd_debug \
   lcp-echo-interval "$lcp_echo_interval" lcp-echo-failure "$lcp_echo_failure" \
   ms-dns "$session_dns_primary" ms-dns "$session_dns_secondary" \

@@ -19,3 +19,28 @@ table ip subscriber {
             oifname != "ppp*" oifname != "visp0" masquerade
     }
 }
+
+# Explicitly prohibit IPv6 communication on subscriber interfaces.
+add table ip6 subscriber
+delete table ip6 subscriber
+
+table ip6 subscriber {
+    chain input {
+        type filter hook input priority filter; policy accept;
+
+        iifname "ppp*" drop
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+
+        iifname "ppp*" drop
+        oifname "ppp*" drop
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+
+        oifname "ppp*" drop
+    }
+}
