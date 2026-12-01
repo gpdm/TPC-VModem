@@ -18,7 +18,31 @@ readtty() { IFS= read -r "$1"; }
 config_restart_pending=0
 
 setup_saved() {
-  config_restart_pending=1
+  local scope=$1 key reload_pending=0
+  shift
+
+  for key in "$@"; do
+    case "$scope:$key" in
+      global:option_subscriber_isolation)
+        reload_pending=1
+        ;;
+      *)
+        config_restart_pending=1
+        ;;
+    esac
+  done
+
+  if (( reload_pending )); then
+    if systemctl is-active --quiet vmodem-network.service; then
+      if ! systemctl reload vmodem-network.service; then
+        sendtty "ERROR: Network policy reload failed; settings remain saved.\n"
+        return 1
+      fi
+      sendtty "Network policy updated.\n"
+    fi
+  fi
+
+  return 0
 }
 
 setup_offer_restart() {

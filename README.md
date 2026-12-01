@@ -438,17 +438,18 @@ Per-port PPP changes made through serial `SETUP` apply on the next dial.
 These are the defaults:
 
 ```text
-Global LCP, PPP defaults
-============================
+Global LCP, PPP & IP defaults
+=============================
 
 1. Proxy ARP : 0
-2. Transparent DNS/HTTP Proxy : 1
+2. Transparent DNS/HTTP Proxy : 0
 3. PPP Debug : 0
 4. Traffic Statistics : 1
 5. Statistics Interval : 60
 6. LCP Echo Interval : 10
 7. LCP Echo Failures : 3
 8. Modem Control (DCD) : 1
+9. Subscriber Isolation : 1
 0. Save and return
 
 Enter your selection:
@@ -464,6 +465,8 @@ Enter your selection:
 | LCP Echo Interval | Time between PPP LCP echo requests. `0` disables them. |
 | LCP Echo Failures | Number of unanswered LCP echoes before the connection is considered lost. |
 | Modem Control (DCD) | Uses modem control signals with `pppd`, or local mode when disabled. |
+| Subscriber Isolation | Permits or Denies (default) communication between PPP clients. |
+
 
 ## Audio Backend Selection
 

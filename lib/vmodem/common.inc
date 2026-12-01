@@ -359,7 +359,7 @@ setup_ppp_menu() {
   local -A edited=()
   local -n current="config_$scope"
   if [[ "$scope" == global ]]; then
-    heading='Global LCP, PPP defaults'
+    heading='Global LCP, PPP & IP defaults'
     keys+=(option_subscriber_isolation)
     labels+=('Subscriber Isolation')
   fi
