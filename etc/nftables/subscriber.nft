@@ -4,6 +4,11 @@ delete table ip subscriber
 
 table ip subscriber {
     chain forward {
+        iifname "ppp*" oifname "ppp*" \
+            ip saddr 100.64.254.0/24 \
+            ip daddr 100.64.254.0/24 \
+            jump subscriber_isolation
+
         type filter hook forward priority filter; policy drop;
 
         iifname "ppp*" oifname != "ppp*" oifname != "visp0" \
@@ -18,6 +23,10 @@ table ip subscriber {
         ip saddr 100.64.254.0/24 ip daddr != 100.64.255.0/24 \
             oifname != "ppp*" oifname != "visp0" masquerade
     }
+
+    chain subscriber_isolation {
+        drop
+    }    
 }
 
 # Explicitly prohibit IPv6 communication on subscriber interfaces.
