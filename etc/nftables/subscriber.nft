@@ -1,15 +1,26 @@
+# Select the configured isolation option via the nft include path (-I).
+include "subscriber_isolation.nft"
+
 # Recreate only our table, atomically, even when it does not exist yet.
 add table ip subscriber
 delete table ip subscriber
 
 table ip subscriber {
-    chain forward {
-        iifname "ppp*" oifname "ppp*" \
-            ip saddr 100.64.254.0/24 \
-            ip daddr 100.64.254.0/24 \
-            jump subscriber_isolation
+    chain subscriber_isolation_on {
+        drop
+    }
 
+    chain subscriber_isolation_off {
+        accept
+    }
+
+    chain forward {
         type filter hook forward priority filter; policy drop;
+
+        # Apply the selected policy to traffic between subscribers.
+        iifname "ppp*" oifname "ppp*" \
+            ip saddr 100.64.254.0/24 ip daddr 100.64.254.0/24 \
+            jump $SUBSCRIBER_ISOLATION
 
         iifname "ppp*" oifname != "ppp*" oifname != "visp0" \
             ip saddr 100.64.254.0/24 ct state { new, established, related } accept
@@ -23,10 +34,6 @@ table ip subscriber {
         ip saddr 100.64.254.0/24 ip daddr != 100.64.255.0/24 \
             oifname != "ppp*" oifname != "visp0" masquerade
     }
-
-    chain subscriber_isolation {
-        drop
-    }    
 }
 
 # Explicitly prohibit IPv6 communication on subscriber interfaces.

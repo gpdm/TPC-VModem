@@ -1,0 +1,10 @@
+Firewall options
+
+Each option has its own directory, with one subdirectory per configuration
+value. Each variant contains an identically named nftables include file.
+
+The network service reads defaults.conf and defaults.conf.local, then uses
+nft -I to select the include directory for each option. The main ruleset
+includes the file by name. Reloading the service rereads the configuration.
+
+subscriber_isolation: 0 = allow subscriber communication, 1 = isolate (default).
