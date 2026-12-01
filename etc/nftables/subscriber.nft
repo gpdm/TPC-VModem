@@ -64,11 +64,22 @@ table ip subscriber {
         meta skuid "proxy" ip daddr $RFC1918 jump $SUBSCRIBER_LAN_ACCESS
     }
 
-    chain postrouting {
-        type nat hook postrouting priority srcnat; policy accept;
+    chain output {
+        type filter hook output priority filter; policy accept;
 
-        ip saddr 100.64.254.0/24 ip daddr != 100.64.255.0/24 \
-            oifname != "ppp*" oifname != "visp0" masquerade
+        # Permit required VISP infrastructure access.
+        meta skuid "proxy" ip daddr 100.64.255.153 udp dport 53 accept
+        meta skuid "proxy" ip daddr 100.64.255.153 tcp dport 53 accept
+        meta skuid "proxy" ip daddr 100.64.255.80 tcp dport 80 accept
+
+        # Protect all local host addresses.
+        meta skuid "proxy" fib daddr type local drop
+
+        # Prevent proxy initiated connections to subscribers.
+        meta skuid "proxy" oifname "ppp*" ct direction original drop
+
+        # Apply the configured LAN access policy.
+        meta skuid "proxy" ip daddr $RFC1918 jump $SUBSCRIBER_LAN_ACCESS
     }
 }
 
