@@ -30,7 +30,10 @@ table ip visp {
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.180 \
             tcp dport 3128 ct status dnat accept
 
-	# drop everything else
+        # Block subscriber access to all other local services.
+        iifname "ppp*" drop
+
+        # Protect VISP services from external network access.
         ip daddr 100.64.255.0/24 drop
     }
 
