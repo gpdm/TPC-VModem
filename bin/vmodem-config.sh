@@ -46,10 +46,7 @@ if (( $# != 0 )); then
   printf 'ERROR: Unexpected arguments. Use --help for usage.\n' >&2
   exit 1
 fi
-if (( EUID != 0 )); then
-  printf 'ERROR: Run this configurator with sudo to save settings and manage Wi-Fi.\n' >&2
-  exit 1
-fi
+# The shared configurator checks the frontend, effective UID and terminal.
 setup_status=0
 vmodem_setup console || setup_status=$?
 setup_offer_restart || exit 1

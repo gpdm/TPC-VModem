@@ -46,6 +46,44 @@ config_error() {
   fi
 }
 
+# Administrative operations require an explicit console frontend, root and
+# an interactive Linux virtual console or pseudo terminal (e.g. SSH).
+setup_is_admin() {
+  [[ "${setup_frontend:-}" == console ]] || return 1
+  (( EUID == 0 )) || return 1
+  local terminal
+  terminal=$(tty 2>/dev/null) || return 1
+  [[ "$terminal" =~ ^/dev/(pts/[0-9]+|tty[0-9]+)$ ]]
+}
+
+setup_require_admin() {
+  if ! setup_is_admin; then
+    config_error 'Administrative configuration requires sudo on a Linux console or SSH terminal.'
+    return 1
+  fi
+}
+
+# Serial SETUP may only edit the port bound to this invocation.
+setup_require_scope() {
+  case "$1" in
+    global) setup_require_admin ;;
+    port)
+      if setup_is_admin; then
+        return 0
+      fi
+      if [[ "${setup_frontend:-}" == serial &&
+            -n "${setup_serial_port_file:-}" &&
+            "$config_port_file" == "$setup_serial_port_file" &&
+            "$config_device" == "$setup_serial_device" ]]; then
+        return 0
+      fi
+      config_error 'Port configuration is not authorized.'
+      return 1
+      ;;
+    *) config_error 'Unknown configuration scope.'; return 1 ;;
+  esac
+}
+
 config_copy() {
   local -n _vc_source=$1 _vc_target=$2
   local _vc_key
@@ -164,6 +202,11 @@ config_load() {
 }
 
 config_select_port() {
+  # Initial modem startup selects its own device before entering SETUP.
+  # During SETUP, only the administrative frontend may select another port.
+  if [[ -n "${setup_frontend:-}" ]]; then
+    setup_require_admin || return 1
+  fi
   local path
   path=$(config_resolve_port "$1") || return 1
   config_device=$1
@@ -187,6 +230,7 @@ config_apply_runtime() {
 # Configuration saves assume one editing session at a time.
 config_save() (
   local scope=$1 changes_name=$2 key path directory temporary
+  setup_require_scope "$scope" || exit 1
   local -n _vc_changes=$changes_name
   local -A inherited=() desired=()
   local -a allowed=()
@@ -247,6 +291,7 @@ setup_prompt() {
 
 setup_commit() {
   local scope=$1 selected_name=$2 key
+  setup_require_scope "$scope" || return 1
   shift 2
   local -n _setup_edited=$selected_name _setup_current="config_$scope"
   local -A changes=()
@@ -268,6 +313,7 @@ setup_commit() {
 
 setup_modem_menu() {
   local scope=$1 selection new_baud entry id name down up minimum
+  setup_require_scope "$scope" || return 1
   local -a baud_rates=() profiles=()
   local -A edited=()
   local -n current="config_$scope"
@@ -301,6 +347,7 @@ setup_modem_menu() {
 
 setup_ppp_menu() {
   local scope=$1 selection input key i
+  setup_require_scope "$scope" || return 1
   local heading='Per-port LCP, PPP defaults'
   local -a keys=(option_proxyarp option_dnsproxy option_debug option_tcstatus tc_status_interval
     lcp_echo_interval lcp_echo_failure option_modem_control)
@@ -344,6 +391,7 @@ setup_ppp_menu() {
 }
 
 setup_wifi_command() {
+  setup_require_admin || return 1
   local output
   if ! output=$(wpa_cli -i wlan0 "$@" 2>&1); then
     sendtty "ERROR: Wi-Fi command failed: $output\n"
@@ -358,6 +406,7 @@ setup_wifi_command() {
 }
 
 setup_wifi_menu() {
+  setup_require_admin || return 1
   local selection ssid password network_id
   if ! command -v wpa_cli >/dev/null 2>&1; then
     sendtty "ERROR: wpa_cli is not installed.\n"
@@ -406,6 +455,7 @@ setup_wifi_menu() {
 # The serial frontend on the other hand already knows the
 # USB port from systemd startup.
 setup_select_port() {
+  setup_require_admin || return 1
   local device selection path
   local -a connected=() devices=()
   config_device=
@@ -433,7 +483,7 @@ setup_select_port() {
 
 # Audio backend selection is a console-only system operation.
 setup_audio_available() (
-  [[ "$1" == console ]] && (( EUID == 0 )) || return 1
+  setup_is_admin || return 1
   source "$config_appdir/lib/vmodem/platform.inc" || return 1
   detect_os_platform || return 1
   detect_raspberry_pi_platform || return 1
@@ -443,6 +493,7 @@ setup_audio_available() (
 )
 
 setup_audio_backend() {
+  setup_require_admin || return 1
   local backend=$1 previous_alias=$2 output unit
   local -a running=()
 
@@ -511,6 +562,7 @@ setup_audio_backend() {
 }
 
 setup_audio_menu() {
+  setup_require_admin || return 1
   local selection backend current previous_alias answer
   if ! previous_alias=$(readlink /etc/systemd/system/vmodem-soundd.service); then
     config_error 'Cannot determine current audio backend; run setup.sh first.'
@@ -539,33 +591,50 @@ setup_audio_menu() {
 }
 
 vmodem_setup() {
-  local frontend=$1 selection status
+  local -r setup_frontend=${1:-}
+  local -r setup_serial_device=$config_device setup_serial_port_file=$config_port_file
+  local selection status
+  case "$setup_frontend" in
+    console) setup_require_admin || return 1 ;;
+    serial) setup_require_scope port || return 1 ;;
+    *) config_error 'Unknown setup frontend.'; return 1 ;;
+  esac
   config_load || return 1
   while true; do
     sendtty "\nSystem Setup\n============\n\n"
-    sendtty "1. Global Wi-Fi settings\n"
-    sendtty "2. Global modem defaults\n"
-    sendtty "3. Global LCP, PPP & IP defaults\n"
-    if setup_audio_available "$frontend"; then
-      sendtty "4. Global audio backend\n"
+    if setup_is_admin; then
+      sendtty "1. Global Wi-Fi settings\n"
+      sendtty "2. Global modem defaults\n"
+      sendtty "3. Global LCP, PPP & IP defaults\n"
+      if setup_audio_available; then
+        sendtty "4. Global audio backend\n"
+      fi
     fi
     sendtty "5. Per-port modem settings\n"
     sendtty "6. Per-port LCP & PPP defaults\n"
     setup_prompt selection "0. Exit\nEnter your selection: " || return 1
     status=0
     case "$selection" in
-      1) setup_wifi_menu || status=$? ;;
-      2) setup_modem_menu global || status=$? ;;
-      3) setup_ppp_menu global || status=$? ;;
-      4)
-        if setup_audio_available "$frontend"; then
-          setup_audio_menu || status=$?
-        else
+      1|2|3|4)
+        if ! setup_is_admin; then
           sendtty "Invalid selection.\n"
+        else
+          case "$selection" in
+            1) setup_wifi_menu || status=$? ;;
+            2) setup_modem_menu global || status=$? ;;
+            3) setup_ppp_menu global || status=$? ;;
+            4)
+              if setup_audio_available; then
+                setup_audio_menu || status=$?
+              else
+                sendtty "Invalid selection.\n"
+              fi
+              ;;
+          esac
         fi
         ;;
       5|6)
-        if [[ "$frontend" == console ]]; then setup_select_port || return 1; fi
+        if [[ "$setup_frontend" == console ]]; then setup_select_port || return 1; fi
         if [[ -z "$config_port_file" ]]; then
           sendtty "No port selected.\n"
         elif [[ "$selection" == 5 ]]; then setup_modem_menu port || status=$?

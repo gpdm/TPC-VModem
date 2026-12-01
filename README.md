@@ -357,13 +357,13 @@ Although a plain `git pull` updates files referenced by existing symlinks, it do
 
 ## Runtime Configuration
 
-Most settings can be changed from the serial terminal or the Linux console.
+Individual adapter settings can be changed from the serial terminal or the Linux console. Global configuration, including WiFi and audio backend selection, is only available from the Linux console or an interactive SSH session.
 
 Use `ATI` to display system uptime, network interfaces and the current modem settings.
 `HELP` lists the supported commands.
 Type `SETUP` at the modem prompt to enter config mode.
 
-For the same menus from the Linux console, run:
+For the full configuration menu from the Linux console or SSH, run:
 
 ```bash
 sudo bash /opt/vmodem/bin/vmodem-config.sh
@@ -382,15 +382,18 @@ removes the override. Use one configuration session at a time.
 System Setup
 ============
 
-1. Global Wi-Fi settings
-2. Global modem defaults
-3. Global LCP, PPP defaults
-4. Per-port modem settings
-5. Per-port LCP & PPP defaults
+1. Global Wi-Fi settings          (if available)
+2. Global modem defaults          (if available)
+3. Global LCP, PPP & IP defaults  (if available)
+4. Global audio backend           (if available)
+5. Per-port modem settings
+6. Per-port LCP & PPP defaults
 0. Exit
 
 Enter your selection:
 ```
+
+Serial `SETUP` only offers options 5 and 6 and applies them to the current adapter.
 
 Configurations are stored in `/opt/vmodem/etc/portconfig/` and tied to the **physical USB port** (the udev `ID_PATH`), not the serial adapter itself. You can replace an adapter in the same port and keep its settings. Moving it to another port gives it that port's configuration instead. The `ttyUSB0` / `ttyUSB1` numbering is not used to identify the saved configuration.
 

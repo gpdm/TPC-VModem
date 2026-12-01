@@ -81,10 +81,7 @@ readtty () {
 setup_saved() {
   local scope=$1 key
   shift
-  if [[ "$scope" == global ]]; then
-    sendtty "Global changes apply when modem instances next restart.\n"
-    return 0
-  fi
+  [[ "$scope" == port ]] || return 1
   for key in "$@"; do
     if [[ "$key" == baud || "$key" == modem_profile ]]; then
       sendtty "The modem will restart shortly. Update your terminal speed if necessary.\n"
@@ -515,7 +512,7 @@ sendtty "READY.\n"
 
 
 # MAIN LOOP
-while [ "$continue" != "1" ]; do
+while true; do
   charhex=`head -c 1 /dev/$serport | xxd -p -`
   char="`echo -e "\x$charhex"`"
 
@@ -694,9 +691,7 @@ while [ "$continue" != "1" ]; do
       sendtty "\n"
       sendtty "General commands:\n"
       sendtty "HELP.......Display this help\n"
-      sendtty "LOGIN......Drop to shell\n"
-      sendtty "SETUP......Change settings\n"
-      sendtty "EXIT.......End this script\n"
+      sendtty "SETUP......Change settings for this port\n"
       sendtty "\n"
       sendtty "Common Hayes commands:\n"
       sendtty "AT.........Tests serial connection, prints OK if successful\n"
@@ -717,18 +712,6 @@ while [ "$continue" != "1" ]; do
       sendtty "READY.\n"
     fi
 
-
-    # LOGIN  -  FORK LOGIN SESSION
-    if [[ $cmd == LOGIN ]]; then
-      exec 99>&-
-      /sbin/getty -8 -L $serport $baud $TERM
-      ttyinit
-      exec 99<>/dev/$serport
-      sendtty "\n"; sendtty "READY.\n"
-    fi
-
-    # EXIT  -  EXIT SCRIPT
-    if [ "$cmd" = "EXIT" ]; then sendtty "OK\n"; continue="1"; fi
   fi
   buffer=$buffer$char
 done
