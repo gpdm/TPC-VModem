@@ -39,7 +39,7 @@
 * introduced centralized defaults.conf for config definitions in vmodem.sh
   and ppp.sh: the two scripts now only include fallback declarations
   for sanity reasons. 
-* extracted shared configuration and SETUP menus into lib/vmodem/common.inc
+* extracted shared configuration and SETUP menus into lib/vmodem/config.inc
 * added console configurator bin/vmodem-config.sh with optional instance restart
 * added layered global/per-port overrides and consistent ATZ/AT&F reset defaults
 * added a declarative NetworkManager profile for VISP infrastructure on visp0,

@@ -4,7 +4,7 @@
 # on the SSH console/terminal rather than a USB serial console.
 
 config_appdir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
-source "$config_appdir/lib/vmodem/common.inc" || exit 1
+source "$config_appdir/lib/vmodem/config.inc" || exit 1
 
 # The SETUP menu uses vmodem's sendtty() and readtty() functions,
 # which direct input and output from/to the USB console.

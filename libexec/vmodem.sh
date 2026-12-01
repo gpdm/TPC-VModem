@@ -22,7 +22,7 @@ vmodver=2.0
 
 # Shared configuration and SETUP menus.
 config_appdir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
-source "$config_appdir/lib/vmodem/common.inc" || exit 1
+source "$config_appdir/lib/vmodem/config.inc" || exit 1
 serport=${1:-ttyUSB0}
 config_select_port "/dev/$serport" || exit 1
 config_validate config_port || exit 1
