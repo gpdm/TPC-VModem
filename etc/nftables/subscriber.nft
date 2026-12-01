@@ -14,6 +14,17 @@ table ip subscriber {
         accept
     }
 
+    # Validate subscriber source addresses before routing and NAT.
+    chain prerouting {
+        type filter hook prerouting priority raw; policy accept;
+
+        # nail it down to the subscriber allocation range
+        iifname "ppp*" ip saddr != 100.64.254.2-100.64.254.254 counter drop
+        # and finally, enforce unicast reverse path forwarding (URPF)
+        # this prevents spoofed IP addresses.
+        iifname "ppp*" fib saddr . iif oif missing counter drop
+    }
+
     chain forward {
         type filter hook forward priority filter; policy drop;
 
