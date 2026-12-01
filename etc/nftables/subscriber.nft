@@ -1,5 +1,9 @@
-# Select the configured isolation option via the nft include path (-I).
+# Select the configured options via the nft include paths (-I).
 include "subscriber_isolation.nft"
+include "subscriber_lan_access.nft"
+
+# LAN access policy intentionally covers RFC1918 networks only.
+define RFC1918 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }
 
 # Recreate only our table, atomically, even when it does not exist yet.
 add table ip subscriber
@@ -7,11 +11,20 @@ delete table ip subscriber
 
 table ip subscriber {
     chain subscriber_isolation_on {
-        drop
+        counter drop
     }
 
     chain subscriber_isolation_off {
         accept
+    }
+
+    chain subscriber_lan_access_off {
+        counter drop
+    }
+
+    chain subscriber_lan_access_on {
+        # Continue with the normal forwarding and connection-state rules.
+        return
     }
 
     # Validate subscriber source addresses before routing and NAT.
@@ -33,10 +46,22 @@ table ip subscriber {
             ip saddr 100.64.254.0/24 ip daddr 100.64.254.0/24 \
             jump $SUBSCRIBER_ISOLATION
 
+        # Apply LAN policy before allowing new or established traffic.
+        iifname "ppp*" ip daddr $RFC1918 jump $SUBSCRIBER_LAN_ACCESS
+        oifname "ppp*" ip saddr $RFC1918 jump $SUBSCRIBER_LAN_ACCESS
+
         iifname "ppp*" oifname != "ppp*" oifname != "visp0" \
             ip saddr 100.64.254.0/24 ct state { new, established, related } accept
         iifname != "ppp*" iifname != "visp0" oifname "ppp*" \
             ip daddr 100.64.254.0/24 ct state { established, related } accept
+    }
+
+    # Squid originates its upstream connections locally, not via FORWARD.
+    # Apply the same LAN policy to the dedicated Debian proxy account.
+    chain output {
+        type filter hook output priority filter; policy accept;
+
+        meta skuid "proxy" ip daddr $RFC1918 jump $SUBSCRIBER_LAN_ACCESS
     }
 
     chain postrouting {

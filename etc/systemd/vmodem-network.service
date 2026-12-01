@@ -19,10 +19,12 @@ RuntimeDirectory=vmodem-ipam
 RuntimeDirectoryMode=0700
 WorkingDirectory=/opt/vmodem/libexec
 Environment=option_subscriber_isolation=1
+Environment=option_subscriber_lan_access=0
 EnvironmentFile=/opt/vmodem/etc/defaults.conf
 EnvironmentFile=-/opt/vmodem/etc/defaults.conf.local
 ExecStartPre=/usr/sbin/nft \
     -I /opt/vmodem/etc/nftables/options.d/subscriber_isolation/${option_subscriber_isolation} \
+    -I /opt/vmodem/etc/nftables/options.d/subscriber_lan_access/${option_subscriber_lan_access} \
     -f /opt/vmodem/etc/nftables/subscriber.nft
 ExecStartPre=/usr/sbin/nft -f /opt/vmodem/etc/nftables/visp.nft
 # Hostname exemptions need DNS at load time; failures must not block startup.
@@ -31,6 +33,7 @@ ExecStartPre=/usr/bin/nmcli connection up id visp-infrastructure
 ExecStart=/usr/sbin/sysctl -q net.ipv4.ip_forward=1
 ExecReload=/usr/sbin/nft \
     -I /opt/vmodem/etc/nftables/options.d/subscriber_isolation/${option_subscriber_isolation} \
+    -I /opt/vmodem/etc/nftables/options.d/subscriber_lan_access/${option_subscriber_lan_access} \
     -f /opt/vmodem/etc/nftables/subscriber.nft
 ExecStopPost=/usr/sbin/sysctl -q net.ipv4.ip_forward=0
 # An already-inactive connection must not interrupt cleanup.

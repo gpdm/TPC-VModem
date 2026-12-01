@@ -23,9 +23,9 @@ setup_saved() {
 
   for key in "$@"; do
     case "$scope:$key" in
-      global:option_subscriber_isolation)
-        reload_pending=1
-        ;;
+      global:option_subscriber_isolation|global:option_subscriber_lan_access)
+          reload_pending=1
+          ;;
       *)
         config_restart_pending=1
         ;;

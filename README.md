@@ -450,6 +450,7 @@ Global LCP, PPP & IP defaults
 7. LCP Echo Failures : 3
 8. Modem Control (DCD) : 1
 9. Subscriber Isolation : 1
+10. Subscriber LAN Access : 0
 0. Save and return
 
 Enter your selection:
@@ -466,6 +467,7 @@ Enter your selection:
 | LCP Echo Failures | Number of unanswered LCP echoes before the connection is considered lost. |
 | Modem Control (DCD) | Uses modem control signals with `pppd`, or local mode when disabled. |
 | Subscriber Isolation | Permits or Denies (default) communication between PPP clients. |
+| Subscriber LAN Access | Global only. `0` denies access to RFC1918 networks (default), `1` permits it. `2` is reserved for future custom policies. |
 
 
 ## Audio Backend Selection

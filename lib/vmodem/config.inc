@@ -12,7 +12,7 @@ declare -A config_builtin=(
   [echoser_reset_default]=1 [resultverbose_reset_default]=1 [TERM]=vt100 [baud]=57600
   [modem_profile]=V34BIS [option_proxyarp]=0 [option_dnsproxy]=0 [option_modem_control]=1
   [option_debug]=0 [option_tcstatus]=1 [tc_status_interval]=60
-  [option_subscriber_isolation]=1
+  [option_subscriber_isolation]=1 [option_subscriber_lan_access]=0
   [lcp_echo_interval]=10 [lcp_echo_failure]=3
   [dialtone_time]=2 [linenoise_time]=4 [ringback_cycles]=2 [ringback_pause]=3
   [audio_socket]=/run/vmodem/sound.sock [speaker_mode_reset_default]=1
@@ -20,7 +20,7 @@ declare -A config_builtin=(
 config_port_keys=(baud modem_profile option_proxyarp option_dnsproxy option_modem_control
   option_debug option_tcstatus tc_status_interval lcp_echo_interval lcp_echo_failure)
 config_keys=(echoser_reset_default resultverbose_reset_default TERM "${config_port_keys[@]}"
-  option_subscriber_isolation
+  option_subscriber_isolation option_subscriber_lan_access
   dialtone_time linenoise_time ringback_cycles
   ringback_pause audio_socket speaker_mode_reset_default)
 config_modem_profiles=(
@@ -135,7 +135,7 @@ validate_uint() {
 config_validate() {
   local -n _vc_check=$1
   local key entry id name down up minimum found=0
-  for key in option_proxyarp option_dnsproxy option_modem_control option_debug option_tcstatus option_subscriber_isolation echoser_reset_default; do
+  for key in option_proxyarp option_dnsproxy option_modem_control option_debug option_tcstatus option_subscriber_isolation option_subscriber_lan_access echoser_reset_default; do
     [[ "${_vc_check[$key]}" == 0 || "${_vc_check[$key]}" == 1 ]] || {
       config_error "Invalid $key: ${_vc_check[$key]}"; return 1;
     }
@@ -360,8 +360,8 @@ setup_ppp_menu() {
   local -n current="config_$scope"
   if [[ "$scope" == global ]]; then
     heading='Global LCP, PPP & IP defaults'
-    keys+=(option_subscriber_isolation)
-    labels+=('Subscriber Isolation')
+    keys+=(option_subscriber_isolation option_subscriber_lan_access)
+    labels+=('Subscriber Isolation' 'Subscriber LAN Access')
   fi
   for key in "${keys[@]}"; do edited["$key"]=${current[$key]}; done
   while true; do
