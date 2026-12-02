@@ -336,7 +336,7 @@ this may help.
 
 ## Installation
 
-**Current platforms:** Raspberry Pi OS based on Debian 12 (Bookworm) or Debian 13 (Trixie).
+**TPC-VModem is only supported on Raspberry Pi OS based on either Debian 12 (Bookworm) or Debian 13 (Trixie).**
 
 TPC-VModem provides a setup script which does the heavy lifting for you:
 
@@ -350,18 +350,22 @@ The script clones the project into `/opt/vmodem`, checks dependencies, selects t
 
 The lgpio dependency is installed on both Debian versions. The pigpio dependencies and its systemd unit are installed only on compatible Raspberry Pi generations running Debian 12. Debian 13 and generation 5 platforms use lgpio exclusively and do not require pigpiod.
 
-Updating an existing installation works the same way: rerunning `setup.sh` performs a `git pull` in `/opt/vmodem` and refreshes the system integration. An existing backend selection is preserved if supported. After upgrading from Debian 12 to Debian 13, rerun `setup.sh` to migrate to lgpio. Existing systemwide pigpio packages are not automatically uninstalled.
+Updating an existing installation works the same way: rerunning `setup.sh` performs a `git fetch` into `/opt/vmodem` and refreshes the system integration. Existing configuration is retained.
 
-Although a plain `git pull` updates files referenced by existing symlinks, it does not install new dependencies or migrate service aliases. Rerun `setup.sh` for updates involving dependencies or system integration. Be aware that setup can interrupt active modem connections.
+Although a plain (that is: you run it manually) `git pull` updates files referenced by existing symlinks, it does not install new dependencies or migrate service aliases.
+Please do use `setup.sh` for updates involving dependencies or system integration. Be aware that setup will restart services and thus interrupt any active modem connections.
 
 
 ## Runtime Configuration
 
-Individual adapter settings can be changed from the serial terminal or the Linux console. Global configuration, including WiFi and audio backend selection, is only available from the Linux console or an interactive SSH session.
+Individual adapter settings can be changed from the serial terminal (e.g. through Hyper Terminal, or a similar terminal emulator) or locally on the Linux console.
+Global configuration, including WiFi and audio backend selection, is only available from the Linux console or an interactive SSH session.
 
-Use `ATI` to display system uptime, network interfaces and the current modem settings.
-`HELP` lists the supported commands.
-Type `SETUP` at the modem prompt to enter config mode.
+When connected through a serial terminal emulator, you can use Hayes-style commands, such as:
+
+* `ATI` to display system uptime, network interfaces and the current modem settings.
+* `HELP` lists the supported commands.
+* `SETUP` to enter config mode.
 
 For the full configuration menu from the Linux console or SSH, run:
 
@@ -370,7 +374,7 @@ sudo bash /opt/vmodem/bin/vmodem-config.sh
 ```
 
 The console asks which connected adapter to configure when opening a per-port
-submenu; serial `SETUP` uses its own port.
+submenu; serial `SETUP` always uses the connected port and USB-serial adapter of that session.
 
 Settings load from `/opt/vmodem/etc/defaults.conf`, then optional
 `etc/defaults.conf.local`, then `etc/portconfig/`. Script-side fallbacks cover missing
@@ -382,10 +386,10 @@ removes the override. Use one configuration session at a time.
 System Setup
 ============
 
-1. Global Wi-Fi settings          (if available)
-2. Global modem defaults          (if available)
-3. Global LCP, PPP & IP defaults  (if available)
-4. Global audio backend           (if available)
+1. Global Wi-Fi settings          (only available via ssh/system console)
+2. Global modem defaults          (only available via ssh/system console)
+3. Global LCP, PPP & IP defaults  (only available via ssh/system console)
+4. Global audio backend           (only available via ssh/system console, exclusively to Raspberry Pi OS / Debian 12)
 5. Per-port modem settings
 6. Per-port LCP & PPP defaults
 0. Exit
@@ -393,9 +397,7 @@ System Setup
 Enter your selection:
 ```
 
-Serial `SETUP` only offers options 5 and 6 and applies them to the current adapter.
-
-Configurations are stored in `/opt/vmodem/etc/portconfig/` and tied to the **physical USB port** (the udev `ID_PATH`), not the serial adapter itself. You can replace an adapter in the same port and keep its settings. Moving it to another port gives it that port's configuration instead. The `ttyUSB0` / `ttyUSB1` numbering is not used to identify the saved configuration.
+Per-port/per-adapter configurations are stored in `/opt/vmodem/etc/portconfig/` and tied to the **physical USB port** (the udev `ID_PATH`), not the serial adapter itself. You can replace an adapter in the same port and keep its settings. Moving it to another port gives it that port's configuration instead. The `ttyUSB0` / `ttyUSB1` numbering is not used to identify the saved configuration.
 
 Global changes apply after modem instances restart. On exit after saving, the
 console offers to restart all running instances, which drops active connections.
@@ -433,7 +435,7 @@ If you changed the baud rate, remember to change it on your terminal and modem s
 
 ### PPP Configuration
 
-Global and per-port menus contain the PPP options below.
+Global and per-port menus contain various LCP, PPP and IP-related options below.
 Per-port PPP changes made through serial `SETUP` apply on the next dial.
 These are the defaults:
 
@@ -472,37 +474,17 @@ Enter your selection:
 
 ## Audio Backend Selection
 
-On Debian 12 installations with pigpio support, you can switch between the two audio backends using systemd. No additional configuration menu or flag file is needed. Debian 13 and Raspberry Pi generation 5 installations use lgpio exclusively.
+On Raspberry Pi OS (Debian 12) installations, you can switch between the two audio backends using the `vmodem-config.sh` utility.
 
-Stop all modem instances before switching, as active PPP connections will be interrupted. For example:
+For Raspberry Pi OS on Debian 13, and Raspberry Pi generation 5 (both Debian 12 and 13) the lgpio audio backend is enforced (no switching possible).
 
-```bash
-sudo systemctl stop 'vmodem@*.service'
-```
-
-Switch from pigpio to lgpio:
-
-```bash
-sudo systemctl disable --now vmodem-soundd_pigpio.service
-sudo systemctl enable vmodem-soundd_lgpio.service
-```
-
-Switch from lgpio back to pigpio:
-
-```bash
-sudo systemctl disable --now vmodem-soundd_lgpio.service
-sudo systemctl enable vmodem-soundd_pigpio.service
-```
-
-Only enable one backend at a time. The `Alias=` directive creates the common `vmodem-soundd.service` alias automatically. There is no need to start the audio daemon separately; modem instances start it through their service dependency.
-
-Restart the desired modem instances, for example `sudo systemctl start vmodem@ttyUSB0.service`, or reconnect the USB serial adapters.
-
-To check which backend is selected:
+To check which audio backend is active on systems supporting both, you can invoke `systemctl` as shown:
 
 ```bash
 systemctl show vmodem-soundd.service -p Id --value
 ```
+
+Alternatively, use the `/opt/vmodem/bin/vmodem-config.sh` utility.
 
 ## Debugging
 
@@ -514,7 +496,7 @@ It's by default limited to 100 MB, to not take up too much disk space on the RPi
 journalctl --namespace=vmodem -f
 
 # One modem instance
-journalctl --namespace=vmodem -u 'vmodem@ttyUSB0.service' -f
+journalctl --namespace=vmodem -fu 'vmodem@ttyUSB0'
 
 # Shared network service
 journalctl --namespace=vmodem -u vmodem-network.service
@@ -535,7 +517,7 @@ systemctl status 'vmodem@ttyUSB0.service'
 systemctl status vmodem-soundd.service
 ```
 
-There is also a little hacky status script, `vmodem-status.sh`, which collects the current service status, network configuration, firewall tables, listening sockets, USB serial devices and recent network service journal entries in one go:
+There is also a little hacky status script, `/opt/vmodem/bin/vmodem-status.sh`, which collects the current service status, network configuration, firewall tables, listening sockets, USB serial devices and recent network service journal entries in one go:
 
 ```bash
 sudo bash /opt/vmodem/bin/vmodem-status.sh
