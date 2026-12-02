@@ -491,39 +491,31 @@ Alternatively, use the `/opt/vmodem/bin/vmodem-config.sh` utility.
 All TPC-VModem services use a separate journald namespace called `vmodem`.
 It's by default limited to 100 MB, to not take up too much disk space on the RPi's SD card.
 
-```bash
-# All TPC-VModem logs
-journalctl --namespace=vmodem -f
+A compact text-mode dashboard utility is provided, which collects the current service status, network configuration, firewall tables, listening sockets, USB serial devices and recent network service journal entries in one go.
 
-# One modem instance
-journalctl --namespace=vmodem -fu 'vmodem@ttyUSB0'
+This is propably preferred than running individual systemd commands.
 
-# Shared network service
-journalctl --namespace=vmodem -u vmodem-network.service
-
-# Audio daemon (both backend unit names)
-journalctl --namespace=vmodem \
-    -u vmodem-soundd_pigpio.service \
-    -u vmodem-soundd_lgpio.service -f
-
-# Journal disk usage
-journalctl --namespace=vmodem --disk-usage
-```
-
-To check which services are running:
+Launch it like so:
 
 ```bash
-systemctl status 'vmodem@ttyUSB0.service'
-systemctl status vmodem-soundd.service
+sudo bash /opt/vmodem/bin/vmodem-status.py
 ```
 
-There is also a little hacky status script, `/opt/vmodem/bin/vmodem-status.sh`, which collects the current service status, network configuration, firewall tables, listening sockets, USB serial devices and recent network service journal entries in one go:
+Of course, if you really mean to, you can run the systemd commands individually, e.g. `journalctl --namespace=vmodem -fu 'vmodem@ttyUSB0'`.
 
-```bash
-sudo bash /opt/vmodem/bin/vmodem-status.sh
-```
+The services of interest are:
 
-It's particularly useful when troubleshooting the virtual ISP infrastructure or checking which audio backend is running. Run it with root privileges to include firewall and socket details.
+| Service | Systemd Unit |
+|---|---|
+| Virtual network | vmodem-network.service |
+| DNS resolver | vmodem-dns@dnsresolver.service |
+| DNS proxy | vmodem-dns@dnsproxy.service |
+| HTTP proxy | squid.service |
+| Web server | lighttpd.service |
+| Sound daemon | vmodem-soundd.service |
+| lgpio backend | vmodem-soundd_lgpio.service |
+| pigpio backend | vmodem-soundd_pigpio.service |
+| pigpiod | pigpiod.service |
 
 ## Acknowledgements
 
