@@ -11,7 +11,12 @@ PI_MODEL=Unknown
 PI_GENERATION=0
 PIGPIO_SUPPORTED=0
 
-detect_os_platform() {
+detect_os() {
+    # This implementation of detect_os() is less strict than check_os()
+    # function in (projectroot)/setup.sh.
+    # Setup must be more torough in detecting the OS and Raspberry Pi platform
+    # before the installation proceeds, which is not a requirement for scripts
+    # using the shared library implementation.
     OS_ID=
     OS_VERSION=
     OS_CODENAME=

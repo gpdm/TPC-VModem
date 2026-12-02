@@ -9,7 +9,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
 platform_inc=$SCRIPT_DIR/../lib/vmodem/platform.inc
 [[ -r "$platform_inc" ]] || exit 1
 source "$platform_inc"
-detect_os_platform
+detect_os
 detect_raspberry_pi_platform
 
 echo "=== VModem Services ==="

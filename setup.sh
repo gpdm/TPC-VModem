@@ -31,8 +31,11 @@ SOUND_BACKEND=
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 check_os() {
-    # Shared platform.inc detection must remain synchronized with this implementation.
-    # Central OS detection for package and service selection.
+    # This implementation of check_os() is more strict than the detect_os() function
+    # found in the lib/vmodem/platform.inc shared library.
+    # Setup must be more torough in detecting the OS and Raspberry Pi platform
+    # before the installation proceeds.
+    [[ -r /etc/rpi-issue ]] || fail 'Cannot detect the operating system (/etc/rpi-issue is missing).'
     [[ -r /etc/os-release ]] || fail 'Cannot detect the operating system (/etc/os-release is missing).'
     . /etc/os-release
     OS_ID=${ID:-}
@@ -42,9 +45,14 @@ check_os() {
         fail "Unsupported operating system '${ID:-unknown}': a Debian-based system is required."
     [[ "${OS_VERSION}" == 12 || "${OS_VERSION}" == 13 ]] || \
         fail "Unsupported Debian version '${OS_VERSION:-unknown}': only Debian 12 (Bookworm) and 13 (Trixie) are supported."
+
+    # Identify Raspberry Pi OS using its distribution-specific release marker.
+    if ! grep -q '^Raspberry Pi reference' /etc/rpi-issue 2>/dev/null; then
+        fail 'Unsupported operating system: Raspberry Pi OS is required.'
+    fi
 }
 
-detect_pi_platform() {
+detect_raspberry_pi_platform() {
     # Shared lib/vmodem/platform.inc detection must remain synchronized with this implementation.
     # setup.sh can't rely on an external include during initial setup.
     PI_MODEL=Unknown
@@ -139,7 +147,7 @@ check_dependencies() {
     # Check everything once, then install all missing packages together.
     # format is: program:package
     for entry in python3:python3 pppd:ppp \
-                 nft:nftables xxd:xxd stty:coreutils sysctl:procps \
+                 nft:nftables xxd:xxd stty:coreutils sysctl:procps socat:socat \
                  /usr/lib/cni/host-local:containernetworking-plugins \
                  /usr/sbin/dnsmasq:dnsmasq-base \
                  /usr/sbin/squid:squid /usr/sbin/lighttpd:lighttpd \
@@ -525,7 +533,7 @@ install_project() {
 (($# <= 1)) || fail 'Usage: sudo bash setup.sh'
 ((EUID == 0)) || fail 'Run as root: sudo bash setup.sh'
 check_os
-detect_pi_platform
+detect_raspberry_pi_platform
 
 # Resolve the script path before changing the working directory.
 self=$(readlink -f -- "${BASH_SOURCE[0]}") || fail 'Could not resolve installer path.'

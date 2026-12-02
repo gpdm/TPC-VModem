@@ -489,7 +489,7 @@ setup_select_port() {
 setup_audio_available() (
   setup_is_admin || return 1
   source "$config_appdir/lib/vmodem/platform.inc" || return 1
-  detect_os_platform || return 1
+  detect_os || return 1
   detect_raspberry_pi_platform || return 1
   (( PIGPIO_SUPPORTED )) &&
     [[ -f /etc/systemd/system/vmodem-soundd_pigpio.service &&
