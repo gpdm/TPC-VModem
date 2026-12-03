@@ -56,16 +56,20 @@ table ip subscriber {
             ip daddr 100.64.254.0/24 ct state { established, related } accept
     }
 
+    # Masquerade outbound subscriber traffic.
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+
+        iifname "ppp*" oifname != "ppp*" oifname != "visp0" \
+            ip saddr 100.64.254.0/24 masquerade
+    }
+
     # Squid originates its upstream connections locally, not via FORWARD.
     # Apply the same LAN policy to the dedicated Debian proxy account.
     chain output {
         type filter hook output priority filter; policy accept;
 
         meta skuid "proxy" ip daddr $RFC1918 jump $SUBSCRIBER_LAN_ACCESS
-    }
-
-    chain output {
-        type filter hook output priority filter; policy accept;
 
         # Permit required VISP infrastructure access.
         meta skuid "proxy" ip daddr 100.64.255.153 udp dport 53 accept
