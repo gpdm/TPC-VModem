@@ -232,6 +232,18 @@ dohayes () {
     if [[ $hparm == '1' ]]; then resultverbose=1; result=0; fi
   fi
 
+  # ATWn CONNECT result reporting
+  # - W0 Report DTE speed
+  # - W1 Report carrier, protocol, compression and DTE speed
+  # - W2 Report DCE speed
+  if [[ $hcmd == 'W' ]]; then
+    case "$hparm" in
+      ''|0) connect_mode=0; result=0 ;;
+      1) connect_mode=1; result=0 ;;
+      2) connect_mode=2; result=0 ;;
+    esac
+  fi
+
   # ATXn Extended result codes
   # - X0 Disable extended result codes (Hayes Smartmodem 300 compatible result codes)
   # - X1 Add connection speed to basic result codes (e.g. CONNECT 1200)
@@ -249,7 +261,7 @@ dohayes () {
 
   # ATZ Reset modem
   # - Zn  Restore stored profile n
-  if [[ $hcmd == 'Z' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; result=0; fi
+  if [[ $hcmd == 'Z' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; result=0; fi
 
   # AT&Cn Carrier-detect
   # - &C0 Force DCD signal active
@@ -275,7 +287,7 @@ dohayes () {
 
   # AT&F Restore factory settings
   # - &Fn Use profile n
-  if [[ $hcmd == '&F' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; result=0; fi
+  if [[ $hcmd == '&F' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; result=0; fi
 
   # AT&K DTE - MODEM Flow control
   # - &K0 Local flow control off
@@ -683,7 +695,15 @@ while true; do
           fi
 
           if [ -f "$dialscript" ]; then
-            if [[ $resultverbose == 1 ]]; then sendtty "CONNECT $baud\n"; else sendtty "1\n"; fi
+            if [[ $resultverbose == 1 ]]; then
+              case "$connect_mode" in
+                0) sendtty "CONNECT $baud\n" ;;
+                1) sendtty "CARRIER $profile_downstream\nPROTOCOL: NONE\nCOMPRESSION: NONE\nCONNECT $baud\n" ;;
+                2) sendtty "CONNECT $profile_downstream\n" ;;
+              esac
+            else
+              sendtty "1\n"
+            fi
 
             # Assert DCD when carrier detection is turned on (for Trumpet Winsock)
             if [[ $carrierdetect == 1 ]]; then exec 99>&-; fi
@@ -757,6 +777,7 @@ while true; do
       sendtty "ATD#.......Run #.sh, or ppp.sh if no matching script exists\n"
       sendtty "ATI........Display system information\n"
       sendtty "ATM0-3.....Control virtual modem speaker\n"
+      sendtty "ATW0-2.....Select CONNECT speed reporting\n"
       sendtty "ATZ........Reset modem settings\n"
       sendtty "\n"
       sendtty "READY.\n"
