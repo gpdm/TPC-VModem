@@ -22,213 +22,10 @@ When it brings along an entire virtual ISP!
 * Added a central audio daemon, including PPP line noise based on the recorded data stream.
 * Added dynamic USB serial adapter handling and multiple modem instances via udev and systemd.
 * Added per port modem configuration, CNI address allocation and PPP traffic shaping.
+* Separated the serial DTE baud rate from the emulated modem connection speed, including asymmetric upstream and downstream rates.
 * Added `setup.sh` to install the dependencies and system services.
 * Kept the original number based script routing, however enforces `ppp.sh` as the default in absence of a more specific script.
 * Include a virtual ISP infrastructure, e.g. to add a transparent HTTP proxy, or a BBS server.
-
-
-## Overall Architecture
-
-TPC-VModem 2.0 supports multiple USB serial adapters.
-Each adapter gets its own modem instance, while networking and audio are shared between them.
-
-```text
-        USB serial adapter (ttyUSB* / ttyACM*)
-                        |
-                    udev / systemd
-                        |
-                  vmodem@.service
-                        |
-                      vmodem.sh
-                    (Hayes / ATD)
-                        |
-               +--------+---------+
-               |                  |
-               v                  v
-         Dialing audio       NUMBER.sh or ppp.sh
-               |                  |
-               |                 pppd
-               |                  |
-               |              Record FIFO
-               |                  |
-               +--------+---------+
-                        |
-                   Unix socket
-              /run/vmodem/sound.sock
-                        |
-             vmodem-soundd.service (alias)
-                        |
-                        |
-             Selected audio backend
-                        |
-          +-------------+------------+
-          |                          |
-   vmodem-soundd_pigpio.service  vmodem-soundd_lgpio.service
-          |                          |
-   vmodem-soundd_pigpio.py       vmodem-soundd_lgpio.py
-          |                          |
-       pigpiod                  GPIO character device
-          |                          |
-          +-------------+------------+
-                        |
-                      GPIO18
-                        |
-                      Speaker
-
-  vmodem-network.service:   IP forwarding / NAT / Firewall
-  CNI host-local:           PPP address allocation
-  vmodem-shaper.sh:         PPP traffic shaping
-```
-
-* The `99-vmodem.rules` udev rules start `vmodem@ttyUSB0.service`, `vmodem@ttyUSB1.service` and so on when adapters appear. The modem instances depend on `vmodem-network.service` and `vmodem-soundd.service`. The sound daemon service name is a systemd alias pointing to the selected backend. Only the pigpio variant depends on `pigpiod.service`. systemd starts those shared services when needed. Removing a USB serial adapter stops its vmodem instance.
-
-* `vmodem.sh` handles Hayes commands, modem settings and dialing. A number specific `NUMBER.sh` takes precedence, otherwise the call is handed over to `ppp.sh`.
-
-* `ppp.sh` uses `CNI host-local` to allocate a separate IP address for each connection,
-then starts `pppd`. The PPP hooks in `vmodem-shaper.sh` apply the selected modem
-profile's upstream and downstream rates to each PPP interface.
-
-* `vmodem-network.service` manages shared IP forwarding, NAT and the Virtual ISP network infrastructure.
-
-### Network
-
-#### Subscriber Network (PPP Clients)
-
-The PPP subscriber network allocates `100.64.254.0/24` from the RFC 6598 shared address space.
-A very leightweight IPAM built on `CNI host-local` manages dynamic PPP address allocations in the `100.64.254.2` to `100.64.254.254` range.
-`100.64.254.1` is reserved as gateway address.
-
-Using the RFC 6598 address space instead of a common RFC 1918 reduces the
-chance of address overlap with the local LAN, and is generally applicable to an ISP operation, even if we're talking only about an "emulated" ISP here.
-
-```text
-  Retro computers             Raspberry Pi
-                             (virtual ISP)
-  +---------------+       +------------------+
-  | PPP client    |--PPP--|                  |
-  | 100.64.254.2  |       | Gateway          |
-  +---------------+       | 100.64.254.1     |        +------------------+
-                          |                  |--NAT-->| LAN / Internet   |
-  +---------------+       |                  |        +------------------+
-  | PPP client    |--PPP--|                  |
-  | 100.64.254.3  |       +------------------+
-  +---------------+
-```
-
-#### Virtual ISP Network
-
-Likewise, the RFC 6598 shared space `100.64.255.0/24` address range is reserved for virtual ISP infrastructure.
-NetworkManager manages the service addresses on the `visp0` dummy interface.
-Firewall rules permit subscribers to access these services and block external access.
-
-Currently, the following services are registered:
-
-| Address | Service | Description |
-|---------|---------|-------------|
-| 100.64.255.53/32 | DNS resolver (UDP+TCP/53) | Regular DNS resolution through the system's upstream resolvers, plus local vISP hostname records |
-| 100.64.255.153/32 | DNS proxy (UDP+TCP/53) | Returns synthetic `192.0.2.1` for non-exempt IPv4 names; nftables redirects their HTTP traffic to Squid |
-| 100.64.255.180/32 | HTTP proxy (TCP/80 explicit; TCP/3128 intercepted) | Squid forwards HTTP traffic to ProtoWeb parent proxies |
-| 100.64.255.80/32 | HTTP server (TCP/80) | Provides the vISP landing web page |
-
-Both DNS services are independent `dnsmasq` instances (`vmodem-dns@dnsresolver` and `vmodem-dns@dnsproxy`), started and stopped together with the `vmodem-network.service` shared network service.
-They are mandatory infrastructure: modem instances require both and advertise either `100.64.255.53`, or `100.64.255.153` in transparent proxy mode, to the connected computer as part of the PPP IPCP negotation.
-Both instances use the system's configured upstream resolvers and share the local hostname records in `/opt/vmodem/etc/dnsmasq/hosts`.
-The local DNS resolver is available to all subscribers, regardless of their transparent proxy setting.
-
-The vISP landing page is served by lighttpd at `http://www.visp.test` (or `http://100.64.255.80/`),
-and also supports HTTP/1.0 clients. The web server is managed with the `vmodem-network.service` shared network
-service and is installed on all supported platforms.
-
-Squid is installed from the Raspberry Pi OS repository and managed by the
-shared network service. It provides the explicit proxy on port 7851 and accepts
-intercepted traffic on port 3128. Historical requests outside the direct-access
-domains are forwarded to ProtoWeb without requiring public DNS resolution for
-the historical hostname.
-
-A local proxy PAC script is provided for automated proxy configuration for browsers supporting this.
-It can be accessed when connected via `www.visp.test/proxy.pac` (or `100.64.255.80/proxy.pac`).
-
-#### Transparent HTTP Proxy
-
-Now, what if your browser doesn't support HTTP proxies?
-
-TPC-VModem uses Squid to provide transparent access to [ProtoWeb](https://protoweb.org/), without having to configure a proxy in the browser.
-
-The option is disabled by default. Enable *Transparent DNS/HTTP Proxy* in the PPP configuration menu for the respective modem. On the next dial, the client is offered the DNS proxy at `100.64.255.153`. It returns synthetic address `192.0.2.1` for non-exempt IPv4 names; nftables DNATs their TCP port 80 traffic to Squid at `100.64.255.180:3128`. Local vISP records and names listed in `/opt/vmodem/etc/dnsmasq/exemptions.conf` resolve normally, while HTTP destinations listed in `/opt/vmodem/etc/nftables/proxy_exempt.nft` bypass interception.
-
-Squid sends non-exempt requests to `wayback.protoweb.org:7851`, with
-`wayback2.protoweb.org:7851` as its fallback parent.
-
-Squid accepts HTTP/1.0 requests. Transparent clients must send an HTTP `Host`
-header because the shared synthetic address alone cannot identify the original
-hostname. Native FTP and HTTPS are not supported by the transparent HTTP proxy.
-
-### Sound
-
-All audio is generated directly through Raspberry Pi GPIO18. No sound card is needed.
-
-Two audio backends are available during the transition from pigpio to lgpio:
-
-* `vmodem-soundd_pigpio.py` uses pigpiod and hardware timed DMA waveforms.
-* `vmodem-soundd_lgpio.py` uses software timed waveforms through the native Linux GPIO character device interface, without requiring an additional GPIO daemon.
-
-| Platform | Default backend | Alternative |
-|----------|-----------------|-------------|
-| Debian 12, Raspberry Pi generations 1 to 4 | pigpio | lgpio |
-| Debian 12, Raspberry Pi generation 5 | lgpio | None |
-| Debian 13 | lgpio | None |
-
-The installer also selects lgpio on unrecognized hardware rather than assuming pigpio compatibility. This does not imply support for arbitrary hardware.
-
-The lgpio backend is still awaiting hardware validation, particularly audio timing on the Raspberry Pi 1 and first generation Zero models. On Raspberry Pi 5, GPIO controller selection also needs verification: lgpio currently defaults to chip 0 and supports the `VMODEM_GPIO_CHIP` environment variable as an override.
-
-The V.34 handshake uses a prepared audio cache with either backend. Both implementations provide the central audio daemon behaviour, including dial tone, DTMF, ringback, V.34 handshake and the PPP noise reader. Clients communicate through `/run/vmodem/sound.sock`. The active daemon owns GPIO18 and makes sure only one sound sequence uses it at a time. If the audio output is busy, PPP recording can continue without sound.
-
-During PPP, `pppd` writes its record stream into a FIFO. The daemon reads that stream and uses the traffic to influence the simulated modem noise. After the sound has stopped, the reader keeps draining the FIFO until the PPP session ends. Otherwise `pppd` could get stuck writing to it.
-
-And yes, the `Hayes ATM*` commands are fully honored.
-
-| Hayes Command | Dial Tone | DTMF | Ringback | Handshake | PPP Line Noise |
-|---------------|-----------|------|----------|-----------|----------------|
-| `ATM0` | No | No | No | No | No |
-| `ATM1` (default) | Yes | Yes | Yes | Yes | 4 seconds (configurable)* |
-| `ATM2` | Yes | Yes | Yes | Yes | Continuous* |
-| `ATM3` | No | No | Yes | Yes | No |
-
-*Continuous PPP line noise is available only with one active modem and live synthesis. With multiple modems, PPP line noise audio is limited to 2 seconds, even in ATM2 mode.
-The original Raspberry Pi 1, Zero and Zero W use a precomputed PPP noise cache for performance reasons, limiting playback to 6 seconds with one modem. The Zero 2 W and Raspberry Pi 2 or newer use live synthesis and can provide continuous PPP audio with one modem.
-
-ISDN profiles do not generate analog modem audio, regardless of the ATM setting (ATM0 is enforced).
-
-For testing there is also `vmodem-soundctl.sh`, a small shell client for the audio socket. It can play individual effects and test the exclusive audio lease, without establishing a modem connection:
-
-```bash
-cd /opt/vmodem/bin
-sudo ./vmodem-soundctl.sh dialtone 2
-sudo ./vmodem-soundctl.sh dtmf 12345
-sudo ./vmodem-soundctl.sh v34
-sudo ./vmodem-soundctl.sh acquire
-```
-
-Both sound daemon implementations provide two explicit modes: `--daemon` runs the server in the foreground (normally started by systemd), and `--prepare-noise-cache` prepares the shared PPP noise cache for Raspberry Pi 1 and first generation Zero models. Setup prepares the cache automatically when needed.
-
-For manual testing, stop all modem instances and the systemd managed sound daemon before launching a foreground daemon. Otherwise the two daemons would compete for the same socket and GPIO output. Use only the commands for your selected backend. The pigpio backend requires `pigpiod.service` to be running.
-
-For pigpio:
-
-```bash
-sudo python3 /opt/vmodem/libexec/vmodem-soundd_pigpio.py --prepare-noise-cache
-sudo python3 /opt/vmodem/libexec/vmodem-soundd_pigpio.py --daemon
-```
-
-For lgpio:
-
-```bash
-sudo python3 /opt/vmodem/libexec/vmodem-soundd_lgpio.py --prepare-noise-cache
-sudo python3 /opt/vmodem/libexec/vmodem-soundd_lgpio.py --daemon
-```
-
-Cache preparation is optional unless the platform requires it and the cache is missing. Stop the foreground daemon before restarting the modem instances.
 
 ## Required Hardware
 
@@ -236,7 +33,7 @@ Besides a Raspberry Pi and a retro computer with a serial port, you'll need:
 
 * A USB to RS232 serial adapter, preferably FTDI based.
 * A **fully wired null modem cable**, including the handshake signals (RTS/CTS, DTR/DSR and DCD). A simple three wire cable is not sufficient.
-* For audio output: 1 x 8ohm 1/4W speaker, 1 x 1N4148 diode, 1 x 47ohm resistor, 1 x 1kohm resistor, 1 x 2N5551 transistor connected to GPIO18 using the circuit shown below.
+* For audio output: 1 x 8ohm 1/2W speaker, 1 x 1N4148 diode, 1 x 47ohm resistor, 1 x 1kohm resistor, 1 x 2N5551 transistor connected to GPIO18 using the circuit shown below.
 
 ### USB Serial Adapters
 
@@ -266,8 +63,6 @@ Add them to `/boot/firmware/cmdline.txt` on Raspberry Pi OS Bookworm, keeping ev
 These settings affect the USB controller and are a workaround, not a universal fix. They are not needed for the normal USB ports on Raspberry Pi 4.
 
 If possible, try a different USB serial adapter first.
-
-**One more thing:** Make sure your null modem cable actually carries the handshake signals. Many cheap cables only connect TX, RX and GND. They may work with a terminal but cause problems when modem control signals are involved.
 
 ### Wiring Diagram for Speaker via GPIO
 
@@ -333,6 +128,24 @@ this may help.
       GND
 ```
 
+## Client Compatibility
+
+PPP connectivity has been successfully initialized with the following client configurations:
+
+| Operating System | Dialer / TCP/IP Software | Modem Driver |
+|------------------|--------------------------|--------------|
+| DOS | Arache 1.0 - 1.3, with EPPP | Hayes compatible modem |
+| DOS | DR-WebSpyder with built-in dialer | Hayes compatible modem |
+| Windows 3.1 | Trumpet Winsock 3.0 revision D | Hayes compatible modem |
+| Windows 95 OSR 2.5 | Dial Up Networking 1.4 | Standard 28800 bps Modem |
+| Windows 98 | Integrated Dial Up Networking | Standard 9600 bps Modem |
+| Windows 98 | Integrated Dial Up Networking | Standard 33600 bps Modem |
+| Windows 98 | Integrated Dial Up Networking | Standard 56000 bps V.90 Modem |
+| Windows 98 | Integrated Dial Up Networking | Standard 56000 bps X2 Modem |
+| Windows 98 | Integrated Dial Up Networking | Standard 56000 bps K56flex Modem |
+| Windows 2000 | Integrated Dial Up Networking | Standard 19200 bps Modem |
+
+Other operating systems and PPP implementations may work as well, but have not necessarily been tested.
 
 ## Installation
 
@@ -348,26 +161,25 @@ sudo bash setup.sh
 
 The script clones the project into `/opt/vmodem`, checks dependencies, selects the appropriate audio backend, and symlinks the systemd services and udev rules from `/opt/vmodem/etc/` into the system directories. Modem instances are started when a supported USB serial adapter is detected.
 
-The lgpio dependency is installed on both Debian versions. The pigpio dependencies and its systemd unit are installed only on compatible Raspberry Pi generations running Debian 12. Debian 13 and generation 5 platforms use lgpio exclusively and do not require pigpiod.
+See [Sound](#sound) for the audio backend supported on your platform.
 
 Updating an existing installation works the same way: rerunning `setup.sh` performs a `git fetch` into `/opt/vmodem` and refreshes the system integration. Existing configuration is retained.
 
 Although a plain (that is: you run it manually) `git pull` updates files referenced by existing symlinks, it does not install new dependencies or migrate service aliases.
 Please do use `setup.sh` for updates involving dependencies or system integration. Be aware that setup will restart services and thus interrupt any active modem connections.
 
-
 ## Runtime Configuration
 
 Individual adapter settings can be changed from the serial terminal (e.g. through Hyper Terminal, or a similar terminal emulator) or locally on the Linux console.
 Global configuration, including WiFi and audio backend selection, is only available from the Linux console or an interactive SSH session.
 
-When connected through a serial terminal emulator, you can use Hayes-style commands, such as:
+When connected through a serial terminal emulator, you can use Hayes commands, such as:
 
 * `ATI` to display system uptime, network interfaces and the current modem settings.
 * `HELP` lists the supported commands.
-* `SETUP` to enter config mode.
+* `SETUP` to enter per-port config mode.
 
-For the full configuration menu from the Linux console or SSH, run:
+For the full configuration menu (including global options) run the configurator from the Linux console or SSH:
 
 ```bash
 sudo bash /opt/vmodem/bin/vmodem-config.sh
@@ -389,7 +201,7 @@ System Setup
 1. Global Wi-Fi settings          (only available via ssh/system console)
 2. Global modem defaults          (only available via ssh/system console)
 3. Global LCP, PPP & IP defaults  (only available via ssh/system console)
-4. Global audio backend           (only available via ssh/system console, exclusively to Raspberry Pi OS / Debian 12)
+4. Global audio backend           (only available via ssh/system console, on supported Debian 12 platforms)
 5. Per-port modem settings
 6. Per-port LCP & PPP defaults
 0. Exit
@@ -409,6 +221,28 @@ The default serial baud rate is **57600**, and the default modem profile is **V.
 
 Choose the serial baud rate first, then select a modem profile. Only profiles supported by the selected baud rate are shown.
 
+#### Serial Baud Rate vs. Emulated Modem Speed
+
+In V1, the serial baud rate was used to limit the effective connection speed. However, due to the overhead of asynchronous serial communication, the serial baud rate does not directly translate into the achievable data throughput.
+
+For example, assuming 8N1 serial framing (eight data bits, one start bit and one stop bit):
+
+| Serial Baud Rate | Maximum Serial Payload (bps) |
+|------------------|------------------------------:|
+| 19200 | 15360 |
+| 33600 | 26880 |
+| 38400 | 30720 |
+| 57600 | 46080 |
+| 115200 | 92160 |
+
+Consequently, a 33600 baud serial connection cannot provide 33600 bps of payload throughput, and even 57600 baud is insufficient for a 56k modem. Actual PPP payload throughput will be lower still due to protocol overhead.
+
+V2 separates the DTE speed (the serial connection between the computer and the virtual modem) from the emulated modem connection speed. This is achieved by using a higher serial baud rate and applying traffic shaping through the Linux traffic control utility (`tc`) on the PPP interface.
+
+This allows for more accurate emulation of modem connection speeds, including asymmetric downstream and upstream rates, such as those used by V.90 and V.92 modems.
+
+#### Modem Profiles
+
 The modem profile determines the emulated connection speed as per the table below:
 
 | Profile | Modem Standard | Downstream (bps) | Upstream (bps) | Minimum DTE Baud Rate |
@@ -427,8 +261,7 @@ The modem profile determines the emulated connection speed as per the table belo
 | ISDN64 | ISDN 64k | 64000 | 64000 | 115200 |
 | ISDN128 | ISDN 128k | 128000 | 128000 | 230400 |
 
-Please note that TPC-Vmodem does net yet emulate handshakes audio other than V.34.
-For now, you'll always hear a V.34 handshake for every profile.
+See [Sound](#sound) for the audio behaviour of the modem profiles.
 
 If either per-port setting changes through serial `SETUP`, the modem saves the configuration and restarts after **10 seconds**.
 If you changed the baud rate, remember to change it on your terminal and modem settings as well.
@@ -461,7 +294,7 @@ Enter your selection:
 | Setting | What it does |
 |---------|--------------|
 | Proxy ARP | Enables `pppd` proxy ARP. Usually not needed with NAT. |
-| Transparent DNS/HTTP Proxy | Enabled transparent proxying of TCP/UDP:53 and TCP:80 to dnsmasq and squid proxy. Use this only for clients which don't support native proxying. |
+| Transparent DNS/HTTP Proxy | Enabled transparent proxying for clients which don't support native proxying. See [Transparent HTTP Proxy](#transparent-http-proxy). |
 | PPP Debug | Enables additional `pppd` debugging output. |
 | Traffic Statistics | Prints traffic shaping statistics to the journal. |
 | Statistics Interval | How often the statistics are printed, in seconds. |
@@ -469,16 +302,193 @@ Enter your selection:
 | LCP Echo Failures | Number of unanswered LCP echoes before the connection is considered lost. |
 | Modem Control (DCD) | Uses modem control signals with `pppd`, or local mode when disabled. |
 | Subscriber Isolation | Permits or Denies (default) communication between PPP clients. |
-| Subscriber LAN Access | Global only. `0` denies access to RFC1918 networks (default), `1` permits it. `2` is reserved for future custom policies. |
+| Subscriber LAN Access | Global only. `0` denies access to RFC 1918 networks (default), `1` permits it. `2` is reserved for future custom policies. |
 
+## Overall Architecture
 
-## Audio Backend Selection
+TPC-VModem 2.0 supports multiple USB serial adapters.
+Each adapter gets its own modem instance, while networking and audio are shared between them.
 
-On Raspberry Pi OS (Debian 12) installations, you can switch between the two audio backends using the `vmodem-config.sh` utility.
+```text
+        USB serial adapter (ttyUSB* / ttyACM*)
+                        |
+                    udev / systemd
+                        |
+                  vmodem@.service
+                        |
+                      vmodem.sh
+                    (Hayes / ATD)
+                        |
+               +--------+---------+
+               |                  |
+               v                  v
+         Dialing audio       NUMBER.sh or ppp.sh
+               |                  |
+               |                 pppd
+               |                  |
+               |              Record FIFO
+               |                  |
+               +--------+---------+
+                        |
+                   Unix socket
+              /run/vmodem/sound.sock
+                        |
+             vmodem-soundd.service (alias)
+                        |
+                        |
+             Selected audio backend
+                        |
+          +-------------+------------+
+          |                          |
+   vmodem-soundd_pigpio.service  vmodem-soundd_lgpio.service
+          |                          |
+   vmodem-soundd_pigpio.py       vmodem-soundd_lgpio.py
+          |                          |
+       pigpiod                  GPIO character device
+          |                          |
+          +-------------+------------+
+                        |
+                      GPIO18
+                        |
+                      Speaker
 
-For Raspberry Pi OS on Debian 13, and Raspberry Pi generation 5 (both Debian 12 and 13) the lgpio audio backend is enforced (no switching possible).
+  vmodem-network.service:   IP forwarding / NAT / Firewall
+  CNI host-local:           PPP address allocation
+  vmodem-shaper.sh:         PPP traffic shaping
+```
 
-To check which audio backend is active on systems supporting both, you can invoke `systemctl` as shown:
+* The `99-vmodem.rules` udev rules start `vmodem@ttyUSB0.service`, `vmodem@ttyUSB1.service` and so on when adapters appear. The modem instances depend on `vmodem-network.service` and `vmodem-soundd.service`. The sound daemon service name is a systemd alias pointing to the selected backend. Only the pigpio variant depends on `pigpiod.service`. systemd starts those shared services when needed. Removing a USB serial adapter stops its vmodem instance.
+
+* `vmodem.sh` handles Hayes commands, modem settings and dialing. A number specific `NUMBER.sh` takes precedence, otherwise the call is handed over to `ppp.sh`.
+
+* `ppp.sh` uses `CNI host-local` to allocate a separate IP address for each connection,
+then starts `pppd`. The PPP hooks in `vmodem-shaper.sh` apply the selected modem
+profile's upstream and downstream rates to each PPP interface.
+
+* `vmodem-network.service` manages shared IP forwarding, NAT and the virtual ISP network infrastructure.
+
+### Network
+
+#### Subscriber Network (PPP Clients)
+
+The PPP subscriber network allocates `100.64.254.0/24` from the RFC 6598 shared address space.
+A very leightweight IPAM built on `CNI host-local` manages dynamic PPP address allocations in the `100.64.254.2` to `100.64.254.254` range.
+`100.64.254.1` is reserved as gateway address.
+
+Using the RFC 6598 address space instead of a common RFC 1918 reduces the
+chance of address overlap with the local LAN, and is generally applicable to an ISP operation, even if we're talking only about an "emulated" ISP here.
+
+```text
+  Retro computers             Raspberry Pi
+                             (virtual ISP)
+  +---------------+       +------------------+
+  | PPP client    |--PPP--|                  |
+  | 100.64.254.2  |       | Gateway          |
+  +---------------+       | 100.64.254.1     |        +------------------+
+                          |                  |--NAT-->| LAN / Internet   |
+  +---------------+       |                  |        +------------------+
+  | PPP client    |--PPP--|                  |
+  | 100.64.254.3  |       +------------------+
+  +---------------+
+```
+
+#### Virtual ISP Network
+
+Likewise, the RFC 6598 shared space `100.64.255.0/24` address range is reserved for virtual ISP infrastructure.
+NetworkManager manages the service addresses on the `visp0` dummy interface.
+Firewall rules permit subscribers to access these services and block external access.
+
+Currently, the following services are registered:
+
+| Address | Service | Description |
+|---------|---------|-------------|
+| 100.64.255.53/32 | DNS resolver (UDP+TCP/53) | Regular DNS resolution through the system's upstream resolvers, plus local VISP hostname records |
+| 100.64.255.153/32 | DNS proxy (UDP+TCP/53) | DNS resolution for transparent HTTP proxying |
+| 100.64.255.180/32 | HTTP proxy (TCP/3128 intercepted; explicit port, see below) | Squid forwards HTTP traffic to ProtoWeb parent proxies |
+| 100.64.255.80/32 | HTTP server (TCP/80) | Provides the VISP landing web page |
+
+Both DNS services are independent `dnsmasq` instances (`vmodem-dns@dnsresolver` and `vmodem-dns@dnsproxy`), started and stopped together with the `vmodem-network.service` shared network service.
+They are mandatory infrastructure: modem instances require both and advertise either `100.64.255.53`, or `100.64.255.153` in transparent proxy mode, to the connected computer as part of the PPP IPCP negotation.
+Both instances use the system's configured upstream resolvers and share the local hostname records in `/opt/vmodem/etc/dnsmasq/hosts`.
+The local DNS resolver is available to all subscribers, regardless of their transparent proxy setting.
+
+The VISP landing page is served by lighttpd at `http://www.visp.test` (or `http://100.64.255.80/`),
+and also supports HTTP/1.0 clients. The web server is managed with the `vmodem-network.service` shared network
+service and is installed on all supported platforms.
+
+Squid is managed by the shared network service and provides both explicit and transparent HTTP proxying. Historical requests outside the direct-access domains are forwarded to ProtoWeb without requiring public DNS resolution for the historical hostname.
+
+The explicit proxy port needs to be verified against the current configuration (the previous documentation listed both TCP/80 and TCP/7851).
+
+A local proxy PAC script is provided for automated proxy configuration for browsers supporting this.
+It can be accessed when connected via `www.visp.test/proxy.pac` (or `100.64.255.80/proxy.pac`).
+
+#### Transparent HTTP Proxy
+
+Now, what if your browser doesn't support HTTP proxies?
+
+TPC-VModem uses Squid to provide transparent access to [ProtoWeb](https://protoweb.org/), without having to configure a proxy in the browser.
+
+The option is disabled by default. Enable *Transparent DNS/HTTP Proxy* in the PPP configuration menu for the respective modem. On the next dial, the client is offered the DNS proxy at `100.64.255.153`. It returns synthetic address `192.0.2.1` for non-exempt IPv4 names; nftables DNATs their TCP port 80 traffic to Squid at `100.64.255.180:3128`. Local VISP records and names listed in `/opt/vmodem/etc/dnsmasq/exemptions.conf` resolve normally, while HTTP destinations listed in `/opt/vmodem/etc/nftables/proxy_exempt.nft` bypass interception.
+
+Squid sends non-exempt requests to `wayback.protoweb.org:7851`, with
+`wayback2.protoweb.org:7851` as its fallback parent.
+
+Squid accepts HTTP/1.0 requests. Transparent clients must send an HTTP `Host`
+header because the shared synthetic address alone cannot identify the original
+hostname. Native FTP and HTTPS are not supported by the transparent HTTP proxy.
+
+### Sound
+
+All audio is generated directly through Raspberry Pi GPIO18. No sound card is needed.
+
+Two audio backends are available during the transition from pigpio to lgpio:
+
+* `vmodem-soundd_pigpio.py` uses pigpiod and hardware timed DMA waveforms.
+* `vmodem-soundd_lgpio.py` uses software timed waveforms through the native Linux GPIO character device interface, without requiring an additional GPIO daemon.
+
+| Platform | Default backend | Alternative |
+|----------|-----------------|-------------|
+| Debian 12, Raspberry Pi generations 1 to 4 | pigpio | lgpio |
+| Debian 12, Raspberry Pi generation 5 | lgpio | None |
+| Debian 13 | lgpio | None |
+
+The lgpio backend is still awaiting hardware validation, particularly audio timing on the Raspberry Pi 1 and first generation Zero models. GPIO controller selection on Raspberry Pi 5 also needs verification; `VMODEM_GPIO_CHIP` can be used to override the controller for troubleshooting.
+
+Both backends provide dial tone, DTMF, ringback, V.34 handshake and PPP line noise based on the recorded data stream. Only one modem can use the audio output at a time; other PPP connections can continue without sound.
+
+ISDN profiles do not generate analog modem audio, regardless of the ATM setting (ATM0 is enforced).
+
+Please note that TPC-VModem does net yet emulate handshakes audio other than V.34.
+For now, you'll always hear a V.34 handshake for analog modem profiles.
+
+And yes, the Hayes `ATM*` commands are fully honored.
+
+| Hayes Command | Dial Tone | DTMF | Ringback | Handshake | PPP Line Noise |
+|---------------|-----------|------|----------|-----------|----------------|
+| `ATM0` | No | No | No | No | No |
+| `ATM1` (default) | Yes | Yes | Yes | Yes | 4 seconds (configurable)* |
+| `ATM2` | Yes | Yes | Yes | Yes | Continuous* |
+| `ATM3` | No | No | Yes | Yes | No |
+
+*Continuous PPP line noise is available only with one active modem and live synthesis. With multiple modems, PPP line noise audio is limited to 2 seconds, even in ATM2 mode.
+The original Raspberry Pi 1, Zero and Zero W use a precomputed PPP noise cache for performance reasons, limiting playback to 6 seconds with one modem. The Zero 2 W and Raspberry Pi 2 or newer use live synthesis and can provide continuous PPP audio with one modem.
+
+For testing on the CLI there is also `vmodem-soundctl.sh`, a small shell client for the audio socket. It can play individual effects and test the exclusive audio lease, without establishing a modem connection:
+
+```bash
+cd /opt/vmodem/bin
+sudo ./vmodem-soundctl.sh dialtone 2
+sudo ./vmodem-soundctl.sh dtmf 12345
+sudo ./vmodem-soundctl.sh v34
+sudo ./vmodem-soundctl.sh acquire
+```
+
+#### Audio Backend Selection
+
+On Raspberry Pi OS (Debian 12) installations on Raspberry Pi generations 1 to 4, you can switch between the two audio backends using the `vmodem-config.sh` utility.
+
+To check which audio backend is active, you can invoke `systemctl` as shown:
 
 ```bash
 systemctl show vmodem-soundd.service -p Id --value
@@ -498,7 +508,7 @@ This is propably preferred than running individual systemd commands.
 Launch it like so:
 
 ```bash
-sudo bash /opt/vmodem/bin/vmodem-status.py
+sudo python3 /opt/vmodem/bin/vmodem-status.py
 ```
 
 Of course, if you really mean to, you can run the systemd commands individually, e.g. `journalctl --namespace=vmodem -fu 'vmodem@ttyUSB0'`.
