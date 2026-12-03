@@ -280,9 +280,6 @@ config_save() (
   }
 )
 
-# Frontends (that is vmodem.sh and vmodem-config.sh) 
-# provide their local implementations of sendtty, readtty and setup_saved.
-
 setup_prompt() {
   sendtty "$2"
   if ! readtty "$1"; then

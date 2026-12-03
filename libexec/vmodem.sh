@@ -17,8 +17,22 @@
 # https://creativecommons.org/licenses/by-nc-sa/4.0/
 #
 
+# -----------------------
+# Internal Vars
+# -----------------------
+
 # Script version
 vmodver=2.0
+
+# Maximum Hayes command line length, including the AT prefix.
+hayes_input_limit=256
+
+# Maximum interactive serial menu input length.
+menu_input_limit=10
+
+# -----------------------
+# Runtime Dependencies & configuration
+# -----------------------
 
 # Shared configuration and SETUP menus.
 config_appdir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
@@ -63,16 +77,39 @@ sendtty () {
 # Function: readtty
 # Reads input from TTY and stores it in variable given as first parameter.
 readtty () {
-  local tty_char tty_buffer=
+  local tty_char tty_buffer= tty_overflow=0 tty_skip_lf=0
   while IFS= read -r -n 1 tty_char; do
+    # Ignore the optional LF following a rejected CR-terminated line.
+    if (( tty_skip_lf )); then
+      tty_skip_lf=0
+      [[ -z "$tty_char" ]] && continue
+    fi
     case "$tty_char" in
       ''|$'\r')
+        if (( tty_overflow )); then
+          sendtty "\nInput too long. Please try again.\n"
+          tty_buffer=
+          tty_overflow=0
+          [[ "$tty_char" == $'\r' ]] && tty_skip_lf=1
+          continue
+        fi
         printf -v "$1" '%s' "$tty_buffer"
         sendtty "\n"
         return 0
         ;;
-      $'\177'|$'\b') tty_buffer=${tty_buffer%?} ;;
-      *) tty_buffer+=$tty_char; printf '%s' "$tty_char" > "/dev/$serport" ;;
+      $'\177'|$'\b')
+        if (( ! tty_overflow )); then tty_buffer=${tty_buffer%?}; fi
+        ;;
+      *)
+        if (( tty_overflow )); then continue; fi
+        if (( ${#tty_buffer} >= menu_input_limit )); then
+          tty_buffer=
+          tty_overflow=1
+          continue
+        fi
+        tty_buffer+=$tty_char
+        printf '%s' "$tty_char" > "/dev/$serport"
+        ;;
     esac
   done < "/dev/$serport"
   return 1
@@ -512,9 +549,30 @@ sendtty "READY.\n"
 
 
 # MAIN LOOP
+buffer=
+buffer_overflow=0
 while true; do
   charhex=`head -c 1 /dev/$serport | xxd -p -`
   char="`echo -e "\x$charhex"`"
+
+  # Discard oversized commands until the next line terminator.
+  if [[ "$charhex" != 0d && "$charhex" != 0a ]]; then
+    if (( buffer_overflow )); then continue; fi
+    if (( ${#buffer} >= hayes_input_limit )) && [[ -n "$char" ]]; then
+      buffer=
+      buffer_overflow=1
+      continue
+    fi
+  elif (( buffer_overflow )); then
+    buffer=
+    buffer_overflow=0
+    if [[ "$echoser" == 1 ]]; then sendtty "\n"; else echo; fi
+    case "$resultverbose" in
+      0) sendtty "4\n" ;;
+      1) sendtty "ERROR\n" ;;
+    esac
+    continue
+  fi
 
   #ECHO SERIAL INPUT TO TTY
   echo -n "$char"
@@ -526,7 +584,7 @@ while true; do
   if [ "$charhex" = "0d" -o "$charhex" = "0a" ]; then
     line=$buffer
     # PARSE COMMAND
-    cmd=`echo -en $buffer | tr a-z A-Z`
+    cmd=$(printf '%s' "$buffer" | tr a-z A-Z)
     buffer=
     char=
 
@@ -546,9 +604,9 @@ while true; do
       if [[ $cmd == AT ]]; then result=0; fi
 
       # Get full hayes string and parse it
-      seq=`echo $cmd |cut -b3-`
+      seq=${cmd:2}
       ptr=1
-      until [ $ptr -gt 64 ]; do
+      until (( ptr > ${#seq} )); do
         hchar=$(echo "$seq" |cut -b$ptr)
         #sendtty "$ptr $hchar\n"
         if [[ $hchar =~ [A-Z\&] ]]; then

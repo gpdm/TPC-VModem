@@ -79,3 +79,10 @@
   to webserver/proxy assignment (because I use .53 for standard DNS, and .253 for proxy dns, it's just a consistency thing)
 * Transparent-proxy DNS returns a synthetic address for non-exempt hostnames;
   nftables redirects their HTTP traffic to Squid's interception listener.
+* Implemented Security Hardening
+  * enforced length caps on serial input,
+  * enhanced firewall rules (enforced IPv6, host interface protection, etc)
+  * removed EXIT + LOGIN support from vmodem.sh,
+  * config restrictions for global properties (now available only through
+    CLI/shell configurator, not via serial terminal, 
+  * per-service unprivileged accounts (e.g. for soundd units)
