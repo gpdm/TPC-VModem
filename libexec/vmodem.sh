@@ -150,10 +150,24 @@ dohayes () {
   # - A Answer
   if [[ $hcmd == 'A' ]]; then result=0; fi
 
-  # ATD Dial a number
-  if [[ $hcmd == 'D' ]]; then
-    if [[ ! -z "$hparm" ]]; then
-      number=$(echo $hparm |tr -dc '0-9')
+  # ATD/ATDM Dial a number; ATDI selects the ISDN profile.
+  if [[ $hcmd == D || $hcmd == DM || $hcmd == DI ]]; then
+    local dial_number
+    dial_number=$(printf '%s' "$hparm" | tr -dc '0-9')
+    if [[ $hcmd == DI ]]; then
+      # Validate before changing the active profile or speaker settings.
+      [[ -n "$dial_number" && $resultc != 4 && $ptr -gt ${#seq} ]] || return
+      (( 10#$baud >= 115200 )) || return
+      modem_profile=ISDN
+      find_modem_profile "$modem_profile"
+      # when dynamically switching to ISDN dialling,
+      # enforce silent operation (=ATM0) for both the current
+      # speaker mode and its reset default.
+      speaker_mode=0
+      speaker_mode_reset_default=0
+    fi
+    if [[ -n "$dial_number" ]]; then
+      number=$dial_number
       result=0
     fi
   fi
@@ -206,7 +220,7 @@ dohayes () {
 
     # ISDN doesn't support audio output.
     # discard ATM settings and revert to the default speaker mode (ATM0).
-    [[ "$modem_profile" == ISDN* ]] && speaker_mode=$speaker_mode_reset_default
+    [[ "$modem_profile" == ISDN* ]] && speaker_mode=0
   fi
 
   # ATQn Result codes
@@ -261,7 +275,7 @@ dohayes () {
 
   # ATZ Reset modem
   # - Zn  Restore stored profile n
-  if [[ $hcmd == 'Z' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; result=0; fi
+  if [[ $hcmd == 'Z' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; isdn_bundling=$isdn_bundling_reset_default; result=0; fi
 
   # AT&Cn Carrier-detect
   # - &C0 Force DCD signal active
@@ -287,7 +301,15 @@ dohayes () {
 
   # AT&F Restore factory settings
   # - &Fn Use profile n
-  if [[ $hcmd == '&F' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; result=0; fi
+  if [[ $hcmd == '&F' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; isdn_bundling=$isdn_bundling_reset_default; result=0; fi
+
+  # AT&J ISDN channel bundling (outgoing only).
+  if [[ $hcmd == '&J' ]]; then
+    case "$hparm" in
+      0) isdn_bundling=0; result=0 ;;
+      2) if (( 10#$baud >= 230400 )); then isdn_bundling=2; result=0; fi ;;
+    esac
+  fi
 
   # AT&K DTE - MODEM Flow control
   # - &K0 Local flow control off
@@ -306,6 +328,20 @@ dohayes () {
     if [[ $hparm == '' ]]; then result=0; fi
     if [[ $hparm == '0' ]]; then result=0; fi
     if [[ $hparm == '1' ]]; then result=0; fi
+  fi
+
+  # AT&V / AT&V0 Display the active Hayes settings.
+  if [[ $hcmd == '&V' && ( -z $hparm || $hparm == 0 ) ]]; then
+    local result_settings
+    case "$resultverbose" in
+      0) result_settings='Q0 V0' ;;
+      1) result_settings='Q0 V1' ;;
+      2) result_settings='Q1' ;;
+    esac
+    sendtty "Current Settings.....\n\n"
+    sendtty "E$echoser M$speaker_mode $result_settings W$connect_mode\n"
+    sendtty "&C${carrierdetect:-0} &J$isdn_bundling\n\n"
+    result=0
   fi
 }
 
@@ -653,6 +689,12 @@ while true; do
             done
           elif [[ $hchar == 'D' ]]; then
             hcmd="$hcmd$hchar"
+            # Optional technology selector immediately after D.
+            hchar=${seq:ptr:1}
+            if [[ $hchar == I || $hchar == M ]]; then
+              hcmd+=$hchar
+              ptr=$((ptr+1))
+            fi
             until [ $hdone ]; do
               ptr=$((ptr+1))
               hchar=$(echo "$seq" |cut -b$ptr)
@@ -670,6 +712,11 @@ while true; do
           dohayes
           # preserve error if one was encountered
           if [[ $result == '4' ]]; then resultc='4'; fi
+          if [[ $hcmd == DI && $result == 4 ]]; then
+            number=""
+            hcmd=""; hparm=""; hdone=""
+            break
+          fi
         else
           break
         fi
@@ -681,7 +728,16 @@ while true; do
       if [[ $resultc == '4' ]]; then result='4'; fi
 
       # ATD Dial number
-      if [[ ! -z "$number" ]]; then
+      if [[ -n "$number" && $result != 4 ]]; then
+        # Resolve effective ISDN rates for this call; analog rates are unchanged.
+        if [[ "$modem_profile" == ISDN ]]; then
+          find_modem_profile "$modem_profile"
+          if [[ "$isdn_bundling" == 2 ]]; then
+            profile_downstream=128000
+            profile_upstream=128000
+          fi
+          speaker_mode=0
+        fi
         # Acquire before any sound. BUSY must not start PPP.
         audio_status=0
         emit_fx_dialup "$number" || audio_status=$?
@@ -745,6 +801,7 @@ while true; do
 
         # Stay silent after disconnect. Wait for the next ATD.
       fi
+      number=""
 
       #
       # --- PRINT RESULT CODE ---
@@ -762,6 +819,7 @@ while true; do
         if [[ $result == 7 ]]; then sendtty "BUSY\n"; fi
         if [[ $result == 8 ]]; then sendtty "NO ANSWER\n"; fi
       fi
+
     fi
 
     if [[ $cmd = "HELP" ]] || [[ $cmd = "?" ]]; then
@@ -775,6 +833,11 @@ while true; do
       sendtty "AT.........Tests serial connection, prints OK if successful\n"
       sendtty "ATE0/ATE1..Switch terminal echo 0-off or 1-on\n"
       sendtty "ATD#.......Run #.sh, or ppp.sh if no matching script exists\n"
+      sendtty "ATDM#......Alias for ATD\n"
+      sendtty "ATDI#......ISDN dialling (115200 baud minimum)\n"
+      sendtty "AT&J0......Disable ISDN channel bundling\n"
+      sendtty "AT&J2......Enable ISDN channel bundling (230400 baud minimum)\n"
+      sendtty "AT&V[0]....Display current Hayes settings\n"
       sendtty "ATI........Display system information\n"
       sendtty "ATM0-3.....Control virtual modem speaker\n"
       sendtty "ATW0-2.....Select CONNECT speed reporting\n"
