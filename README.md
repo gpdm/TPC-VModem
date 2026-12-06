@@ -348,6 +348,34 @@ The current dialling mode and channel bundling settings can be inspected using `
 Once the connection terminates and the VModem instance restarts, the original configured modem profile and Hayes reset defaults are restored.
 
 
+#### Simulated Line Jitter (Experimental)
+
+Besides limiting the connection speed, TPC-VModem can also simulate
+some of the characteristics of an imperfect telephone line by using
+the Linux network emulator (`netem`).
+
+The feature is disabled by default and can be enabled globally or
+individually for each modem instance through the PPP configuration menu.
+
+The simulation parameters are determined by the actual modem profile
+used for the connection:
+
+| Parameter | Analog Modem | ISDN |
+|-----------|-------------:|-----:|
+| Additional delay per direction | 50 ms | 12 ms |
+| Delay variation | 4 ms | 1 ms |
+| Delay correlation | 85% | 85% |
+| Delay distribution | Normal | Normal |
+| Additional average RTT | 100 ms | 24 ms |
+| Simulated packet loss | Approx. 0.57% | None |
+
+For now, all analog modem standards share the same simulation parameters,
+as do single and dual channel ISDN connections.
+
+Please note that this is an experimental feature and merely an
+approximation of real modem line characteristics at the IP layer,
+rather than an actual simulation of the physical transmission medium.
+
 ### PPP Configuration
 
 Global and per-port menus contain various LCP, PPP and IP-related options below.
