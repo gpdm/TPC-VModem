@@ -430,6 +430,8 @@ dohayes () {
 # Function: soundd_disconnect
 # Close the socket and release any held lease if this client disappears.
 soundd_disconnect () {
+  echo "Disconnecting from sound daemon..."
+
   if [[ -n "${audio_write_fd:-}" ]]; then
     exec {audio_write_fd}>&-
     audio_write_fd=
@@ -582,6 +584,9 @@ emit_fx_dialup () {
 #
 # apply cleanups before exiting
 vmodem_exit () {
+  local exit_status=$?
+  echo "VModem exit handler invoked with status $exit_status."
+
   printf '\nVirtual Modem on /dev/%s stopped. Restart in 5 seconds...\n' "$serport"
 
   # Close any active socket if the modem process exits unexpectedly.
@@ -870,6 +875,13 @@ while true; do
             # Tell the terminal to use CR/LF for newlines instead of just CR.
             echo -en "\x1b[20h" > /dev/$serport
 
+            # as identified in https://github.com/gpdm/TPC-VModem/issues/23
+            # The issue relates to proper handling of carrier detection and
+            # serial port management when the PPP service terminates unexpectedly.
+            # to ensure proper cleanup and recovery of the modem instance,
+            # we temporarily disable TRAP 129 (HUP) to prevent premature exit.
+            trap '' HUP
+
             # Run the selected service. vmodem waits here until it returns.
             speaker_mode="$speaker_mode" \
             profile_downstream="$profile_downstream" \
@@ -892,6 +904,9 @@ while true; do
             # send result 3: NO CARRIER
             sendresult "3"
  
+            # Re-enable TRAP 129 (HUP) after PPP service has terminated.
+            trap 'exit 129' HUP
+
             # FIXME: https://github.com/gpdm/TPC-VModem/issues/23
             # This exit ensures that the modem instance is restarted after PPP termination.
             # It's a trial for now. If tests show it's working accross different

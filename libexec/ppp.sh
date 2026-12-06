@@ -54,19 +54,25 @@ ipam_command () {
 # Cleans up the PPP record FIFO and releases the CNI IP reservation on exit.
 #
 exit_handler () {
+  exit_status=$?
+  echo "PPP exit handler invoked with status $exit_status."
+
   # Stop the PPP daemon if this script exits while the session is active.
+  echo "Stopping PPP daemon if active..."
   if [[ -n "$pppd_pid" ]] && kill -0 "$pppd_pid" 2>/dev/null; then
     kill "$pppd_pid" 2>/dev/null
     wait "$pppd_pid" 2>/dev/null
   fi
 
   # Stop the traffic statistics monitor.
+  echo "Stopping traffic statistics monitor if active..."
   if [[ -n "$monitor_pid" ]]; then
     kill "$monitor_pid" 2>/dev/null
     wait "$monitor_pid" 2>/dev/null
   fi
 
   # Stop the daemon's reader before removing the FIFO.
+  echo "Stopping noise session if active..."
   if [[ "$noise_session" == 1 ]]; then
     emit_fx_linenoise STOP "$recordfifo" >/dev/null || true
     noise_session=0
@@ -74,6 +80,7 @@ exit_handler () {
   rm -f "$recordfifo"
 
   # Release the CNI IP reservation if it was acquired.
+  echo "Releasing CNI IP reservation if acquired..."
   if [[ "$ipam_reserved" == 1 ]]; then
     if ! ipam_command DEL >/dev/null; then
       printf 'WARNING: Unable to release CNI IP reservation.\n' >&2
@@ -84,7 +91,7 @@ exit_handler () {
 
 # catch signals and ensure cleanup is performed
 trap exit_handler EXIT
-trap exit_handler HUP
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
