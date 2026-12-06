@@ -52,11 +52,16 @@ RINGBACK_PAUSE_SECONDS = 3.0
 RINGBACK_CYCLES = 2
 DTMF_TIME = 0.12
 
+
 # NOTE: other countries had different pulse timings for rotary dialing$
 # I might implement those as well at some point, or maybe never, who knows.
 # Refs: https://www.itu.int/rec/dologin_pub.asp?id=T-REC-I.572-200003-I!!PDF-E&lang=f&type=items&utm_source=chatgpt.com#page=69
+# Right now, it's very simple: use US or OTHER pulse profile.
 PULSE_BREAK_US = 60000
 PULSE_MAKE_US = 40000
+PULSE_BREAK_OTHER = 67000
+PULSE_MAKE_OTHER = 33000
+PULSE_PROFILES = {0: (PULSE_BREAK_US, PULSE_MAKE_US), 1: (PULSE_BREAK_OTHER, PULSE_MAKE_OTHER)}
 PULSE_GAP = 0.8
 PULSE_CLICK_TIME = 0.020
 PULSE_CLICK_DECAY = 0.005
@@ -196,31 +201,34 @@ def make_pulse_click(gpio_pulse, strength=1.0):
     return pulses
 
 
-def make_dial_pulses(digit, gpio_pulse):
+def make_dial_pulses(digit, gpio_pulse, profile=0):
     """Build one digit with a break and make click per 100 ms pulse."""
     click_us = int(PULSE_CLICK_TIME * WAVE_SAMPLE_RATE) * (1000000 // WAVE_SAMPLE_RATE)
+    break_us, make_us = PULSE_PROFILES[profile]
+    if not 0 < click_us < min(break_us, make_us):
+        raise ValueError("pulse click duration exceeds interval")
     # The loop opening click is stronger than the closing click.
     # Generate each template once per digit, then reuse its waveform entries.
     break_click = make_pulse_click(gpio_pulse)
     make_click = make_pulse_click(gpio_pulse, 0.65)
-    period = (break_click + [gpio_pulse(0, PULSE_BREAK_US - click_us)] +
-              make_click + [gpio_pulse(0, PULSE_MAKE_US - click_us)])
+    period = (break_click + [gpio_pulse(0, break_us - click_us)] +
+              make_click + [gpio_pulse(0, make_us - click_us)])
     return period * (int(digit) or 10)
 
 
-def play_pulse_dial(pi, digits):
+def play_pulse_dial(pi, digits, profile=0):
     """Play one digit at a time using the existing GPIO backend."""
     for index, digit in enumerate(digits):
         if not active():
             break
-        _backend.play_pulses(pi, make_dial_pulses(digit, _backend.gpio_pulse))
+        _backend.play_pulses(pi, make_dial_pulses(digit, _backend.gpio_pulse, profile))
         if index + 1 < len(digits):
             wait(PULSE_GAP)
 
 
-def pulse_dial_duration(digits):
+def pulse_dial_duration(digits, profile=0):
     count = sum(int(digit) or 10 for digit in digits)
-    return (count * (PULSE_BREAK_US + PULSE_MAKE_US) / 1000000 +
+    return (count * sum(PULSE_PROFILES[profile]) / 1000000 +
             max(0, len(digits) - 1) * PULSE_GAP)
 
 
@@ -803,14 +811,18 @@ def perform(conn, pi, request):
             else:
                 # play_dtmf also waits one DTMF_GAP after the final digit.
                 wait(len(digits) * (DTMF_TIME + DTMF_GAP))
-        elif command == "PULSE" and len(fields) == 2:
+        elif command == "PULSE" and len(fields) in (2, 3):
             digits = fields[1]
+            profile = fields[2] if len(fields) == 3 else "0"
+            if profile not in ("0", "1"):
+                raise ValueError("invalid pulse ratio")
+            profile = int(profile)
             if not 1 <= len(digits) <= 64 or any(d not in "0123456789" for d in digits):
                 raise ValueError("invalid pulse dial digits")
             if audible:
-                play_pulse_dial(pi, digits)
+                play_pulse_dial(pi, digits, profile)
             else:
-                wait(pulse_dial_duration(digits))
+                wait(pulse_dial_duration(digits, profile))
         elif command == "RINGBACK" and len(fields) == 3:
             cycles = int(fields[1])
             pause = float(fields[2])

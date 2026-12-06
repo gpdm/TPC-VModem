@@ -13,7 +13,7 @@ Audio commands (automatically acquire and release the lease):
   tone FREQUENCY SECONDS
   dialtone [SECONDS]            default: 2
   dtmf NUMBER
-  pulse NUMBER [AUDIBLE|SILENT]
+  pulse NUMBER [0|1] [AUDIBLE|SILENT]
   ringback [CYCLES [PAUSE]]     defaults: 2 cycles, 3 second pause
   v34                         plays handshake, automatically releases lease
 
@@ -29,6 +29,7 @@ Examples:
   vmodem-soundctl.sh dtmf 12345
   vmodem-soundctl.sh pulse 12345
   vmodem-soundctl.sh pulse 12345 SILENT
+  vmodem-soundctl.sh pulse 12345 1
   vmodem-soundctl.sh ringback 2 3
   vmodem-soundctl.sh v34
   vmodem-soundctl.sh acquire
@@ -146,6 +147,23 @@ release_lease() {
   request "$action"
 }
 
+# Parse both legacy and profile-aware pulse commands.
+pulse_message() {
+  [[ $# -ge 1 && $# -le 3 && "$1" =~ ^[0-9]{1,64}$ ]] || return 1
+  local digits=$1 profile=0 mode=AUDIBLE
+  shift
+  if [[ "${1:-}" == 0 || "${1:-}" == 1 ]]; then
+    profile=$1
+    shift
+  fi
+  if (( $# )); then
+    mode=${1^^}
+    shift
+  fi
+  [[ $# == 0 && ( "$mode" == AUDIBLE || "$mode" == SILENT ) ]] || return 1
+  pulse_request="PULSE $digits $profile $mode"
+}
+
 audio_request() {
   local command=${1,,}
   shift
@@ -161,11 +179,8 @@ audio_request() {
       [[ $# == 1 ]] || { echo 'Usage: dtmf NUMBER' >&2; return 2; }
       message="DTMF $1" ;;
     pulse)
-      [[ $# == 1 || $# == 2 ]] && [[ "$1" =~ ^[0-9]{1,64}$ ]] || { echo 'Usage: pulse NUMBER [AUDIBLE|SILENT]' >&2; return 2; }
-      local mode=${2:-AUDIBLE}
-      mode=${mode^^}
-      [[ "$mode" == AUDIBLE || "$mode" == SILENT ]] || { echo 'Usage: pulse NUMBER [AUDIBLE|SILENT]' >&2; return 2; }
-      message="PULSE $1 $mode" ;;
+      pulse_message "$@" || { echo 'Usage: pulse NUMBER [0|1] [AUDIBLE|SILENT]' >&2; return 2; }
+      message=$pulse_request ;;
     ringback)
       [[ $# -le 2 ]] || { echo 'Usage: ringback [CYCLES [PAUSE]]' >&2; return 2; }
       message="RINGBACK ${1:-2} ${2:-3}" ;;
@@ -223,7 +238,7 @@ main() {
       case "$action" in
         tone) [[ $# == 2 ]] || { usage >&2; return 2; } ;;
         dialtone|dtmf) [[ $# -le 1 ]] || { usage >&2; return 2; } ;;
-        pulse) [[ $# == 1 || $# == 2 ]] && [[ "$1" =~ ^[0-9]{1,64}$ ]] && { local mode=${2:-AUDIBLE}; [[ "${mode^^}" == AUDIBLE || "${mode^^}" == SILENT ]]; } || { usage >&2; return 2; } ;;
+        pulse) pulse_message "$@" || { usage >&2; return 2; } ;;
         ringback) [[ $# -le 2 ]] || { usage >&2; return 2; } ;;
         v34) [[ $# == 0 ]] || { usage >&2; return 2; } ;;
       esac

@@ -152,21 +152,26 @@ dohayes () {
 
   # ATD/ATDM Dial a number; ATDI selects the ISDN profile.
   if [[ $hcmd == D || $hcmd == DM || $hcmd == DI ]]; then
-    local dial_number
+    local dial_number dial_modifier
     dial_number=$(printf '%s' "$hparm" | tr -dc '0-9')
     if [[ $hcmd == DI ]]; then
       # Validate before changing the active profile or speaker settings.
       [[ -n "$dial_number" && $resultc != 4 && $ptr -gt ${#seq} ]] || return
-      (( 10#$baud >= 115200 )) || return
-      modem_profile=ISDN
-      find_modem_profile "$modem_profile"
-      # when dynamically switching to ISDN dialling,
-      # enforce silent operation (=ATM0) for both the current
-      # speaker mode and its reset default.
-      speaker_mode=0
-      speaker_mode_reset_default=0
+      select_isdn_mode 2 || return
     fi
     if [[ -n "$dial_number" ]]; then
+      # P/T select the analog dialing method; ISDN ignores them.
+      if [[ "$modem_profile" != ISDN* ]]; then
+        dial_modifier=${hparm:0:1}
+        case "$dial_modifier" in
+          P|T) [[ "${hparm:1}" != *[PT]* ]] || return ;;
+          *) [[ "$hparm" != *[PT]* ]] || return ;;
+        esac
+        case "$dial_modifier" in
+          P) dial_method=0 ;;
+          T) dial_method=1 ;;
+        esac
+      fi
       number=$dial_number
       result=0
     fi
@@ -223,6 +228,10 @@ dohayes () {
     [[ "$modem_profile" == ISDN* ]] && speaker_mode=0
   fi
 
+  # ATP / ATT Select analog dialing method.
+  if [[ $hcmd == P && -z $hparm ]]; then dial_method=0; result=0; fi
+  if [[ $hcmd == T && -z $hparm ]]; then dial_method=1; result=0; fi
+
   # ATQn Result codes
   # Q0 Modem returns result codes
   # Q1 Quiet mode. Modem gives no result codes.
@@ -275,7 +284,7 @@ dohayes () {
 
   # ATZ Reset modem
   # - Zn  Restore stored profile n
-  if [[ $hcmd == 'Z' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; isdn_bundling=$isdn_bundling_reset_default; result=0; fi
+  if [[ $hcmd == 'Z' ]]; then select_isdn_mode "$isdn_mode_reset_default" || return; echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; isdn_bundling=$isdn_bundling_reset_default; dial_method=$dial_method_reset_default; pulse_ratio=$pulse_ratio_reset_default; result=0; fi
 
   # AT&Cn Carrier-detect
   # - &C0 Force DCD signal active
@@ -301,7 +310,7 @@ dohayes () {
 
   # AT&F Restore factory settings
   # - &Fn Use profile n
-  if [[ $hcmd == '&F' ]]; then echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; isdn_bundling=$isdn_bundling_reset_default; result=0; fi
+  if [[ $hcmd == '&F' ]]; then select_isdn_mode "$isdn_mode_reset_default" || return; echoser=$echoser_reset_default; resultverbose=$resultverbose_reset_default; carrierdetect=0; speaker_mode=${speaker_mode_reset_default}; connect_mode=$connect_mode_reset_default; isdn_bundling=$isdn_bundling_reset_default; dial_method=$dial_method_reset_default; pulse_ratio=$pulse_ratio_reset_default; result=0; fi
 
   # AT&J ISDN channel bundling (outgoing only).
   if [[ $hcmd == '&J' ]]; then
@@ -321,6 +330,22 @@ dohayes () {
   # - &K6 RTS/CTS and XON/XOFF
   if [[ $hcmd == '&K' ]]; then result=0; fi
 
+  # AT&O Connection technology selection.
+  if [[ $hcmd == '&O' ]]; then
+    case "$hparm" in
+      ''|0) if select_isdn_mode 0; then result=0; fi ;;
+      2) if select_isdn_mode 2; then result=0; fi ;;
+    esac
+  fi
+
+  # AT&P Pulse dialing break/make ratio.
+  if [[ $hcmd == '&P' ]]; then
+    case "$hparm" in
+      ''|0) pulse_ratio=0; result=0 ;;
+      1) pulse_ratio=1; result=0 ;;
+    esac
+  fi
+
   # AT&Sn DSR Override
   # - &S0 DSR will remain on at all times.
   # - &S1 DSR will become active after answer tone has been detected and inactive after the carrier has been lost
@@ -332,15 +357,16 @@ dohayes () {
 
   # AT&V / AT&V0 Display the active Hayes settings.
   if [[ $hcmd == '&V' && ( -z $hparm || $hparm == 0 ) ]]; then
-    local result_settings
+    local result_settings dial_setting
+    if [[ $dial_method == 0 ]]; then dial_setting=P; else dial_setting=T; fi
     case "$resultverbose" in
       0) result_settings='Q0 V0' ;;
       1) result_settings='Q0 V1' ;;
       2) result_settings='Q1' ;;
     esac
     sendtty "Current Settings.....\n\n"
-    sendtty "E$echoser M$speaker_mode $result_settings W$connect_mode\n"
-    sendtty "&C${carrierdetect:-0} &J$isdn_bundling\n\n"
+    sendtty "E$echoser M$speaker_mode $result_settings W$connect_mode $dial_setting\n"
+    sendtty "&C${carrierdetect:-0} &J$isdn_bundling &O$isdn_mode &P$pulse_ratio\n\n"
     result=0
   fi
 }
@@ -464,7 +490,11 @@ emit_fx_dialup () {
   if (( status == 0 )); then
     soundd_command "DIALTONE $dialtone_time $dial_mode" || status=$?
     if (( status == 0 )); then
-      soundd_command "DTMF $digits $dial_mode" || status=$?
+      if [[ "$dial_method" == 0 ]]; then
+        soundd_command "PULSE $digits $pulse_ratio $dial_mode" || status=$?
+      else
+        soundd_command "DTMF $digits $dial_mode" || status=$?
+      fi
     fi
 
     if (( status == 0 )); then
@@ -497,7 +527,7 @@ emit_fx_dialup () {
 #
 # apply cleanups before exiting
 vmodem_exit () {
-  printf '\nVirtual Modem on /dev/%s stopped.\n' "$serport"
+  printf '\nVirtual Modem on /dev/%s stopped. Restart in 5 seconds...\n' "$serport"
 
   # Close any active socket if the modem process exits unexpectedly.
   soundd_disconnect
@@ -542,6 +572,32 @@ systeminfo () {
   sendtty "* Traffic statistics: $([[ "$option_tcstatus" == 1 ]] && echo Enabled || echo Disabled) ($tc_status_interval seconds)\n"
   sendtty "* LCP echo interval: $lcp_echo_interval seconds\n"
   sendtty "* LCP echo failures: $lcp_echo_failure\n"
+}
+
+
+# Select connection technology without changing the configured profile.
+select_isdn_mode () {
+  local requested=$1 previous_profile=$modem_profile
+  case "$requested" in
+    0) modem_profile=$configured_modem_profile ;;
+    2)
+      (( 10#$baud >= 115200 )) || return 1
+      modem_profile=ISDN ;;
+    *) return 1 ;;
+  esac
+  if ! find_modem_profile "$modem_profile"; then
+    modem_profile=$previous_profile
+    return 1
+  fi
+  isdn_mode=$requested
+  speaker_mode_reset_default=$configured_speaker_mode_reset_default
+  if [[ "$modem_profile" == ISDN* ]]; then
+    speaker_mode=0
+    speaker_mode_reset_default=0
+  elif [[ "$previous_profile" == ISDN* ]]; then
+    speaker_mode=$speaker_mode_reset_default
+  fi
+  return 0
 }
 
 
@@ -781,11 +837,20 @@ while true; do
             lcp_echo_failure="$lcp_echo_failure" \
               "$dialscript"
 
+            # FIXME: https://github.com/gpdm/TPC-VModem/issues/23
+            # This exit ensures that the modem instance is restarted after PPP termination.
+            # It's a trial for now. If tests show it's working accross different
+            # implementations, this exit strategy could be considered safe.
+            echo "PPP connection terminated. Restarting modem instance."
+            exit 75
+
+            # FIXME: currently skipped, for testing the above in context of issue #23
             if [[ $carrierdetect == 1 ]]; then exec 99<>/dev/$serport; fi
 
             # Reset serial settings
             ttyinit
             result=3
+            # FIXME: end
           else
             # The default PPP service is missing.
             result=3
@@ -834,7 +899,12 @@ while true; do
       sendtty "ATE0/ATE1..Switch terminal echo 0-off or 1-on\n"
       sendtty "ATD#.......Run #.sh, or ppp.sh if no matching script exists\n"
       sendtty "ATDM#......Alias for ATD\n"
+      sendtty "ATP/ATT....Select pulse or tone dialing\n"
+      sendtty "ATDP/ATDT..Select dialing method and dial\n"
+      sendtty "AT&P0/1....Pulse break/make ratio 60/40 or 67/33\n"
       sendtty "ATDI#......ISDN dialling (115200 baud minimum)\n"
+      sendtty "AT&O0......Use configured modem profile\n"
+      sendtty "AT&O2......Force ISDN (115200 baud minimum)\n"
       sendtty "AT&J0......Disable ISDN channel bundling\n"
       sendtty "AT&J2......Enable ISDN channel bundling (230400 baud minimum)\n"
       sendtty "AT&V[0]....Display current Hayes settings\n"

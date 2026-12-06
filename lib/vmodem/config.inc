@@ -17,6 +17,7 @@ declare -A config_builtin=(
   [dialtone_time]=2 [linenoise_time]=4 [ringback_cycles]=2 [ringback_pause]=3
   [audio_socket]=/run/vmodem/sound.sock [speaker_mode_reset_default]=1
   [connect_mode_reset_default]=0 [isdn_bundling_reset_default]=0
+  [dial_method_reset_default]=1 [pulse_ratio_reset_default]=0 [isdn_mode_reset_default]=0
 )
 config_port_keys=(baud modem_profile option_proxyarp option_dnsproxy option_modem_control
   option_debug option_tcstatus tc_status_interval lcp_echo_interval lcp_echo_failure)
@@ -24,7 +25,8 @@ config_keys=(echoser_reset_default resultverbose_reset_default TERM "${config_po
   option_subscriber_isolation option_subscriber_lan_access
   dialtone_time linenoise_time ringback_cycles
   ringback_pause audio_socket speaker_mode_reset_default
-  connect_mode_reset_default isdn_bundling_reset_default)
+  connect_mode_reset_default isdn_bundling_reset_default
+  dial_method_reset_default pulse_ratio_reset_default isdn_mode_reset_default)
 config_modem_profiles=(
   'V21|V.21|300|300|9600'
   'V22|V.22|1200|1200|9600'
@@ -100,7 +102,7 @@ config_copy() {
 # Localize their settings so loading a menu never changes the active modem.
 config_overlay() {
   local _vc_path=$1 _vc_map_name=$2 _vc_key
-  local echoser resultverbose speaker_mode connect_mode isdn_bundling
+  local echoser resultverbose speaker_mode connect_mode isdn_bundling dial_method pulse_ratio
   local -n _vc_map=$_vc_map_name
   shift 2
   [[ -e "$_vc_path" ]] || return 0
@@ -137,7 +139,7 @@ validate_uint() {
 config_validate() {
   local -n _vc_check=$1
   local key entry id name down up minimum found=0
-  for key in option_proxyarp option_dnsproxy option_modem_control option_debug option_tcstatus option_subscriber_isolation option_subscriber_lan_access echoser_reset_default; do
+  for key in option_proxyarp option_dnsproxy option_modem_control option_debug option_tcstatus option_subscriber_isolation option_subscriber_lan_access echoser_reset_default dial_method_reset_default pulse_ratio_reset_default; do
     [[ "${_vc_check[$key]}" == 0 || "${_vc_check[$key]}" == 1 ]] || {
       config_error "Invalid $key: ${_vc_check[$key]}"; return 1;
     }
@@ -150,6 +152,10 @@ config_validate() {
   [[ "${_vc_check[isdn_bundling_reset_default]}" == 0 ||
      "${_vc_check[isdn_bundling_reset_default]}" == 2 ]] || {
     config_error 'Invalid ISDN bundling reset default.'; return 1;
+  }
+  [[ "${_vc_check[isdn_mode_reset_default]}" == 0 ||
+     "${_vc_check[isdn_mode_reset_default]}" == 2 ]] || {
+    config_error 'Invalid ISDN mode reset default.'; return 1;
   }
   validate_uint "${_vc_check[tc_status_interval]}" 1 3600 &&
     validate_uint "${_vc_check[lcp_echo_interval]}" 0 3600 &&
@@ -174,6 +180,11 @@ config_validate() {
     config_error "Invalid baud/profile combination: ${_vc_check[baud]} / ${_vc_check[modem_profile]}"
     return 1
   }
+  if [[ "${_vc_check[isdn_mode_reset_default]}" == 2 ]] &&
+     ! validate_uint "${_vc_check[baud]}" 115200 230400; then
+    config_error 'ISDN mode reset default requires at least 115200 baud.'
+    return 1
+  fi
   if [[ "${_vc_check[isdn_bundling_reset_default]}" == 2 ]] &&
      ! validate_uint "${_vc_check[baud]}" 230400 230400; then
     config_error 'ISDN bundling reset default requires 230400 baud.'
@@ -236,6 +247,12 @@ config_apply_runtime() {
   resultverbose=$resultverbose_reset_default
   connect_mode=$connect_mode_reset_default
   isdn_bundling=$isdn_bundling_reset_default
+  dial_method=$dial_method_reset_default
+  pulse_ratio=$pulse_ratio_reset_default
+  isdn_mode=$isdn_mode_reset_default
+  configured_modem_profile=$modem_profile
+  configured_speaker_mode_reset_default=$speaker_mode_reset_default
+  [[ "$isdn_mode" == 2 ]] && modem_profile=ISDN
   # ISDN enforces ATM0 even after runtime ATM commands; analog profiles default to ATM1.
   # Keep the reset/enforced default separate from the runtime speaker_mode.
   [[ "$modem_profile" == ISDN* ]] && speaker_mode_reset_default=0
