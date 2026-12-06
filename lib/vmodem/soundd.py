@@ -52,13 +52,15 @@ RINGBACK_PAUSE_SECONDS = 3.0
 RINGBACK_CYCLES = 2
 DTMF_TIME = 0.12
 
+# NOTE: other countries had different pulse timings for rotary dialing$
+# I might implement those as well at some point, or maybe never, who knows.
 PULSE_BREAK_US = 60000
 PULSE_MAKE_US = 40000
 PULSE_GAP = 0.8
 PULSE_CLICK_TIME = 0.015
-PULSE_CLICK_DECAY = 0.003
-PULSE_CLICK_FREQ1 = 445
-PULSE_CLICK_FREQ2 = 970
+PULSE_CLICK_DECAY = 0.004
+PULSE_CLICK_FREQ1 = 220
+PULSE_CLICK_FREQ2 = 480
 
 # adjust timings depending on Raspberry Pi model
 if model.startswith("Raspberry Pi Model "):
