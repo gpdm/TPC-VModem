@@ -115,6 +115,61 @@ readtty () {
   return 1
 }
 
+# Function: sendresult
+# Sends the result code over the TTY, formatted according to verbosity settings.
+#
+# Note: in the original VModem, this was inlined spaghetti.
+# I moved it into a separate function for easier reuse in other parts of the code.
+sendresult() {
+  local code="$1"
+
+  if [[ $resultverbose == 0 ]]; then
+    sendtty "$code\n"
+  elif [[ $resultverbose == 1 ]]; then
+    case "$code" in
+      0) sendtty "OK\n" ;;
+      1) sendtty "CONNECT\n" ;;
+      2) sendtty "RING\n" ;;
+      3) sendtty "NO CARRIER\n" ;;
+      4) sendtty "ERROR\n" ;;
+      5) sendtty "CONNECT 1200\n" ;;
+      6) sendtty "NO DIALTONE\n" ;;
+      7) sendtty "BUSY\n" ;;
+      8) sendtty "NO ANSWER\n" ;;
+    esac
+  fi
+}
+
+
+# Function: sendconnect
+# Sends the CONNECT response according to verbosity and connection reporting settings.
+#
+# Note: Extended numeric CONNECT codes differ between modem manufacturers
+# (Hayes, USR, ZyXEL, Rockwell, etc.). For compatibility, we simply
+# return 1 - even though that's not fully correct, as it referes to either "CONNECT (unspecified speed)"
+# or "CONNECT 300 (baud)".
+# On the other side, Hayes themselves recommended just using verbose response,
+# propably because they saw this mess coming already.
+#
+# Modern cellular modems always return CONNECT (1) as a generic "connected" status regardless of the data rate.
+# So I think for this implementation it's reasonable to keep it simple stupid.
+#
+# Hayes Technical Reference:
+# https://www.bitsavers.org/pdf/hayes/Hayes_44-012_Technical_Reference_For_Hayes_Modem_Users_Jul1991.pdf#page=118
+sendconnect() {
+  if [[ $resultverbose == 0 ]]; then
+    # send simply "1" in the meaning of generic CONNECT (data rate agnostic)
+    sendresult "1"
+  elif [[ $resultverbose == 1 ]]; then
+    case "$connect_mode" in
+      0) sendtty "CONNECT $baud\n" ;;
+      1) sendtty "CARRIER $profile_downstream\nPROTOCOL: NONE\nCOMPRESSION: NONE\nCONNECT $baud\n" ;;
+      2) sendtty "CONNECT $profile_downstream\n" ;;
+    esac
+  fi
+}
+
+
 setup_saved() {
   local scope=$1 key
   shift
@@ -672,10 +727,8 @@ while true; do
     buffer=
     buffer_overflow=0
     if [[ "$echoser" == 1 ]]; then sendtty "\n"; else echo; fi
-    case "$resultverbose" in
-      0) sendtty "4\n" ;;
-      1) sendtty "ERROR\n" ;;
-    esac
+    # send result code 4: ERROR
+    sendresult "4"
     continue
   fi
 
@@ -808,15 +861,8 @@ while true; do
           fi
 
           if [ -f "$dialscript" ]; then
-            if [[ $resultverbose == 1 ]]; then
-              case "$connect_mode" in
-                0) sendtty "CONNECT $baud\n" ;;
-                1) sendtty "CARRIER $profile_downstream\nPROTOCOL: NONE\nCOMPRESSION: NONE\nCONNECT $baud\n" ;;
-                2) sendtty "CONNECT $profile_downstream\n" ;;
-              esac
-            else
-              sendtty "1\n"
-            fi
+            # send CONNECT string (or numeric code) to the terminal
+            sendconnect
 
             # Assert DCD when carrier detection is turned on (for Trumpet Winsock)
             if [[ $carrierdetect == 1 ]]; then exec 99>&-; fi
@@ -839,20 +885,19 @@ while true; do
             lcp_echo_failure="$lcp_echo_failure" \
               "$dialscript"
 
+            if [[ $carrierdetect == 1 ]]; then exec 99<>/dev/$serport; fi
+
+            # Reset serial settings
+            ttyinit
+            # send result 3: NO CARRIER
+            sendresult "3"
+ 
             # FIXME: https://github.com/gpdm/TPC-VModem/issues/23
             # This exit ensures that the modem instance is restarted after PPP termination.
             # It's a trial for now. If tests show it's working accross different
             # implementations, this exit strategy could be considered safe.
             echo "PPP connection terminated. Restarting modem instance."
-            exit 75
-
-            # FIXME: currently skipped, for testing the above in context of issue #23
-            if [[ $carrierdetect == 1 ]]; then exec 99<>/dev/$serport; fi
-
-            # Reset serial settings
-            ttyinit
-            result=3
-            # FIXME: end
+            exit 75            
           else
             # The default PPP service is missing.
             result=3
@@ -866,27 +911,13 @@ while true; do
 
         number=""
 
-        # Stay silent after disconnect. Wait for the next ATD.
       fi
       number=""
 
       #
       # --- PRINT RESULT CODE ---
       #
-      if [[ $resultverbose == 0 ]]; then
-        sendtty "$result\n";
-      elif [[ $resultverbose == 1 ]]; then
-        if [[ $result == 0 ]]; then sendtty "OK\n"; fi
-        if [[ $result == 1 ]]; then sendtty "CONNECT\n"; fi
-        if [[ $result == 2 ]]; then sendtty "RING\n"; fi
-        if [[ $result == 3 ]]; then sendtty "NO CARRIER\n"; fi
-        if [[ $result == 4 ]]; then sendtty "ERROR\n"; fi
-        if [[ $result == 5 ]]; then sendtty "CONNECT 1200\n"; fi
-        if [[ $result == 6 ]]; then sendtty "NO DIALTONE\n"; fi
-        if [[ $result == 7 ]]; then sendtty "BUSY\n"; fi
-        if [[ $result == 8 ]]; then sendtty "NO ANSWER\n"; fi
-      fi
-
+      sendresult "$result"
     fi
 
     if [[ $cmd = "HELP" ]] || [[ $cmd = "?" ]]; then
