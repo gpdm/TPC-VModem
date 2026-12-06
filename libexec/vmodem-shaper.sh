@@ -25,7 +25,7 @@ apply_shaping() {
   tc qdisc replace dev "$dev" root handle 1: tbf \
     rate "${rate}bit" burst 1600b latency 10s || return 1
   tc qdisc replace dev "$dev" parent 1:1 handle 10: netem \
-    limit "$queue_limit" delay 50ms 10ms || return 1
+    limit "$queue_limit" delay 50ms 10ms 90% || return 1
   tc qdisc replace dev "$dev" parent 10:1 pfifo limit "$queue_limit"
 }
 
