@@ -286,30 +286,67 @@ Both `ATZ` and `AT&F` restore the configured reset default.
 
 #### Hybrid Analog and ISDN Operation
 
-I included a little tribute to the legendary ZyXEL Elite 2864I and Omni.Net LCD Plus M, both of which I happened to own myself back in the days.
+I included a little tribute to the legendary ZyXEL Elite 2864I and Omni.Net LCD Plus M, both of which I happened to own back in the day.
 
-Both combined an analog Modem with an ISDN terminal adapter and could be run in hybrid mode.
+Both combined an analog modem with an ISDN terminal adapter in a single device and could be operated in hybrid mode.
 
 | Device | Analog Speeds | ISDN Speeds |
-| --- | --- | ---
-| Elite 2864I | 300 bps – 28.8k out of the box (V.21/Bell 103 up to V.34); upgradeable via firmware to 33.6k (V.34bis) and 56k (V.90, 33.6k upload) | Single and Dual Channel, 64k-128k
-| Omni.Net LCD Plus M | 300 bps – 56k out of the box | Single and Dual Channel, 64k-128k
+|---|---|---|
+| Elite 2864I | 300 bps to 28.8k out of the box (V.21/Bell 103 up to V.34); upgradeable via firmware to 33.6k (V.34bis) and 56k (V.90, 33.6k upload) | Single and Dual Channel, 64k to 128k |
+| Omni.Net LCD Plus M | 300 bps to 56k out of the box | Single and Dual Channel, 64k to 128k |
 
-Therefore additional Hayes dialling commands where introduced to simulate that particular device experience.
+To recreate that particular device experience, Tadditional Hayes commands inspired by ZyXEL's original command set are available.
+
+##### Explicit Dialling Commands
 
 | Hayes command | Function |
 |---|---|
 | `ATDM<number>` | Modem dial, an alias for `ATD<number>` |
-| `ATDI<number>` | ISDN dial |
+| `ATDI<number>` | ISDN dial, dynamically selects the ISDN profile |
 
 This allows a VModem instance configured with a default analog modem profile, such as V.90, to also operate as an ISDN terminal adapter.
 
-There's one catch though: The DTE speed must be set to at least 115200, for this to work.
-Only then you  can use dynamic ISDN dialling feaure, just like on the Zyxel Modem/TA hybrids.
+There's one catch though: the DTE speed must be set to at least 115200 baud for this to work. Only then can you use the dynamic ISDN dialling feature, just like on the original ZyXEL modem and TA hybrids.
 
-You're still limited though to a single "channel", that is 1x64k, if DTE speed is 115200.
+With a DTE speed of 115200 baud, you are limited to a single 64 kbit/s B channel.
 
-If you want to also make use of the on-device channel bundling feature, as described above, you must set the DTE transmission speed to 230400 baud instead.
+If you also want to make use of the internal channel bundling feature described above, you must set the DTE transmission speed to 230400 baud instead.
+
+##### Default Dialling Mode
+
+Not all communication software allows you to customize the actual dialling command. Windows 95 Dial Up Networking, for example, typically uses `ATDT` for dialling.
+
+To accommodate such applications, ZyXEL introduced the `AT&O` command, allowing the communication mode to be selected independently of the dialling command itself.
+
+TPC VModem implements a subset of these commands:
+
+| Hayes command | Function |
+|---|---|
+| `AT&O0` | Use the configured modem profile (default) |
+| `AT&O1` | Automatic communication mode detection, not implemented/not supported |
+| `AT&O2` | Force ISDN dialling, requiring at least 115200 baud |
+| `AT&O3` | Dial through the physical analog adapter port, not implemented/not supported |
+
+With `AT&O2` enabled, conventional dialling commands such as `ATD`, `ATDT` and `ATDP` establish an ISDN connection instead of using the configured analog modem profile.
+
+This makes hybrid operation possible even with dialler software that does not support custom dialling commands. Simply include the appropriate `AT&O` command in the modem initialization string.
+
+The communication mode and ISDN channel bundling settings can also be combined:
+
+| Initialization string | Connection mode |
+|---|---|
+| `AT&O0` | Use the configured modem profile |
+| `AT&O2&J0` | ISDN, single B channel (64 kbit/s) |
+| `AT&O2&J2` | ISDN, dual B channel (128 kbit/s) |
+
+The last configuration requires a DTE speed of 230400 baud.
+
+For example, a VModem instance configured with a V.90 modem profile and a DTE speed of 230400 baud can be used for both analog modem and single or dual channel ISDN connections, without changing the persistent VModem configuration.
+
+The current dialling mode and channel bundling settings can be inspected using `AT&V`. Both `ATZ` and `AT&F` restore their configured reset defaults.
+
+Once the connection terminates and the VModem instance restarts, the original configured modem profile and Hayes reset defaults are restored.
+
 
 ### PPP Configuration
 
