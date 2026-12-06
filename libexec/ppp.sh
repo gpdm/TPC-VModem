@@ -177,7 +177,7 @@ pppd noauth nodetach "$pppd_modem_control" lock \
   lcp-echo-interval "$lcp_echo_interval" lcp-echo-failure "$lcp_echo_failure" \
   ms-dns "$session_dns_primary" ms-dns "$session_dns_secondary" \
   "100.64.254.1:$remote_ip" \
-  ipparam "$profile_downstream:$profile_upstream:$session_dnsproxy" \
+  ipparam "$profile_downstream:$profile_upstream:$session_dnsproxy:${option_linejitter:-0}" \
   "${pppd_record_options[@]}" \
   "/dev/$serport" "$baud" &
 pppd_pid=$!

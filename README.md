@@ -368,6 +368,7 @@ Global LCP, PPP & IP defaults
 8. Modem Control (DCD) : 1
 9. Subscriber Isolation : 1
 10. Subscriber LAN Access : 0
+11. Simulated Line Jitter (experimental) : 0
 0. Save and return
 
 Enter your selection:
@@ -385,6 +386,7 @@ Enter your selection:
 | Modem Control (DCD) | Uses modem control signals with `pppd`, or local mode when disabled. |
 | Subscriber Isolation | Permits or Denies (default) communication between PPP clients. |
 | Subscriber LAN Access | Global only. `0` denies access to RFC 1918 networks (default), `1` permits it. `2` is reserved for future custom policies. |
+| Simulated Line Jitter (experimental) | Adds artificial packet latencyin each direction to simulate effects of telephone line jitter. `0` disables it (default), `1` enables it. |
 
 ## Overall Architecture
 

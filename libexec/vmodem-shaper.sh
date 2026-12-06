@@ -1,6 +1,6 @@
 #!/bin/bash
 # TPC-VModem traffic shaper, invoked by PPP ip-up.d and ip-down.d hooks.
-# $1: PPP interface, $6: downstream:upstream[:dnsproxy].
+# $1: PPP interface, $6: downstream:upstream[:dnsproxy[:linejitter]].
 
 iface=$1
 ifb="ifb${iface}"
@@ -11,23 +11,40 @@ LC_ALL=C
 # Only manage PPP interfaces belonging to these hooks.
 [[ "$iface" =~ ^ppp[0-9]+$ && ${#ifb} -le 15 ]] || exit 0
 
+# Experimental latency simulation. Keep the original TBF unchanged when disabled.
+apply_shaping() {
+  local dev=$1 rate=$2 queue_limit
+  if [[ "$linejitter" != 1 ]]; then
+    tc qdisc replace dev "$dev" root tbf \
+      rate "${rate}bit" burst 1600b latency 10s
+    return $?
+  fi
+
+  # Approximate the original 10 second TBF buffer in packets (1500 bytes).
+  queue_limit=$(( (rate * 10 / 8 + 1600 + 1499) / 1500 ))
+  tc qdisc replace dev "$dev" root handle 1: tbf \
+    rate "${rate}bit" burst 1600b latency 10s || return 1
+  tc qdisc replace dev "$dev" parent 1:1 handle 10: netem \
+    limit "$queue_limit" delay 50ms 10ms || return 1
+  tc qdisc replace dev "$dev" parent 10:1 pfifo limit "$queue_limit"
+}
+
 case "$0" in
   */ip-up.d/*)
-    [[ "$6" =~ ^[0-9]+:[0-9]+(:[01])?$ ]] || exit 0
-    IFS=: read -r downstream upstream dnsproxy <<< "$6"
+    [[ "$6" =~ ^[0-9]+:[0-9]+(:[01](:[01])?)?$ ]] || exit 0
+    IFS=: read -r downstream upstream dnsproxy linejitter <<< "$6"
     dnsproxy=${dnsproxy:-0}
+    linejitter=${linejitter:-0}
     (( downstream > 0 && upstream > 0 )) || exit 1
 
     # Shape traffic sent by the Pi towards the retro computer.
-    tc qdisc replace dev "$iface" root tbf \
-      rate "${downstream}bit" burst 1600b latency 10s || exit 1
+    apply_shaping "$iface" "$downstream" || exit 1
 
     # Shape traffic received from the retro computer via a dedicated IFB.
     modprobe ifb || exit 1
     ip link add "$ifb" type ifb || exit 1
     ip link set "$ifb" up || exit 1
-    tc qdisc replace dev "$ifb" root tbf \
-      rate "${upstream}bit" burst 1600b latency 10s || exit 1
+    apply_shaping "$ifb" "$upstream" || exit 1
     tc qdisc add dev "$iface" ingress || exit 1
     tc filter add dev "$iface" ingress protocol all matchall \
       action mirred egress redirect dev "$ifb" || exit 1

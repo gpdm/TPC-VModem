@@ -572,6 +572,7 @@ systeminfo () {
   sendtty "* Traffic statistics: $([[ "$option_tcstatus" == 1 ]] && echo Enabled || echo Disabled) ($tc_status_interval seconds)\n"
   sendtty "* LCP echo interval: $lcp_echo_interval seconds\n"
   sendtty "* LCP echo failures: $lcp_echo_failure\n"
+  sendtty "* Simulated Line Jitter (experimental): $([[ "$option_linejitter" == 1 ]] && echo Enabled || echo Disabled)\n"
 }
 
 
@@ -829,6 +830,7 @@ while true; do
             profile_upstream="$profile_upstream" \
             option_proxyarp="$option_proxyarp" \
             option_dnsproxy="$option_dnsproxy" \
+            option_linejitter="$option_linejitter" \
             option_modem_control="$option_modem_control" \
             option_debug="$option_debug" \
             option_tcstatus="$option_tcstatus" \
