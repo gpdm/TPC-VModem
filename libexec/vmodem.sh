@@ -902,7 +902,7 @@ while true; do
             # Reset serial settings
             ttyinit
             # send result 3: NO CARRIER
-            sendresult "3"
+            sendresult "3" 2>/dev/null
  
             # Re-enable TRAP 129 (HUP) after PPP service has terminated.
             trap 'exit 129' HUP
