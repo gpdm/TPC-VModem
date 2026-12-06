@@ -52,6 +52,14 @@ RINGBACK_PAUSE_SECONDS = 3.0
 RINGBACK_CYCLES = 2
 DTMF_TIME = 0.12
 
+PULSE_BREAK_US = 60000
+PULSE_MAKE_US = 40000
+PULSE_GAP = 0.8
+PULSE_CLICK_TIME = 0.015
+PULSE_CLICK_DECAY = 0.003
+PULSE_CLICK_FREQ1 = 445
+PULSE_CLICK_FREQ2 = 970
+
 # adjust timings depending on Raspberry Pi model
 if model.startswith("Raspberry Pi Model "):
     DTMF_GAP = 0.01
@@ -155,6 +163,62 @@ def make_dual_tone(freq1, freq2, duration, gpio_pulse):
 
     pulses.append(gpio_pulse(0, 100))
     return pulses
+
+
+def make_pulse_click(gpio_pulse, strength=1.0):
+    """Synthesize a damped switching transient as GPIO pulse densities."""
+    sample_us = 1000000 // WAVE_SAMPLE_RATE
+    samples = int(PULSE_CLICK_TIME * WAVE_SAMPLE_RATE)
+    pulses = []
+    error = 0.0
+    last_level = None
+    run_us = 0
+    for sample in range(samples):
+        t = sample / WAVE_SAMPLE_RATE
+        envelope = strength * math.exp(-t / PULSE_CLICK_DECAY)
+        wave = (0.7 * math.cos(2 * math.pi * PULSE_CLICK_FREQ1 * t) +
+                0.3 * math.cos(2 * math.pi * PULSE_CLICK_FREQ2 * t))
+        # Unipolar density modulation with a fading bias: silence is GPIO low.
+        # A constant 50% density would otherwise leave a carrier at idle.
+        error += envelope * (0.5 + 0.5 * wave)
+        level = int(error >= 1.0)
+        error -= level
+        if last_level is not None and level != last_level:
+            pulses.append(gpio_pulse(last_level, run_us))
+            run_us = 0
+        last_level = level
+        run_us += sample_us
+    if run_us:
+        pulses.append(gpio_pulse(last_level, run_us))
+    return pulses
+
+
+def make_dial_pulses(digit, gpio_pulse):
+    """Build one digit with a break and make click per 100 ms pulse."""
+    click_us = int(PULSE_CLICK_TIME * WAVE_SAMPLE_RATE) * (1000000 // WAVE_SAMPLE_RATE)
+    # The loop opening click is stronger than the closing click.
+    # Generate each template once per digit, then reuse its waveform entries.
+    break_click = make_pulse_click(gpio_pulse)
+    make_click = make_pulse_click(gpio_pulse, 0.65)
+    period = (break_click + [gpio_pulse(0, PULSE_BREAK_US - click_us)] +
+              make_click + [gpio_pulse(0, PULSE_MAKE_US - click_us)])
+    return period * (int(digit) or 10)
+
+
+def play_pulse_dial(pi, digits):
+    """Play one digit at a time using the existing GPIO backend."""
+    for index, digit in enumerate(digits):
+        if not active():
+            break
+        _backend.play_pulses(pi, make_dial_pulses(digit, _backend.gpio_pulse))
+        if index + 1 < len(digits):
+            wait(PULSE_GAP)
+
+
+def pulse_dial_duration(digits):
+    count = sum(int(digit) or 10 for digit in digits)
+    return (count * (PULSE_BREAK_US + PULSE_MAKE_US) / 1000000 +
+            max(0, len(digits) - 1) * PULSE_GAP)
 
 
 def wait(seconds):
@@ -736,6 +800,14 @@ def perform(conn, pi, request):
             else:
                 # play_dtmf also waits one DTMF_GAP after the final digit.
                 wait(len(digits) * (DTMF_TIME + DTMF_GAP))
+        elif command == "PULSE" and len(fields) == 2:
+            digits = fields[1]
+            if not 1 <= len(digits) <= 64 or any(d not in "0123456789" for d in digits):
+                raise ValueError("invalid pulse dial digits")
+            if audible:
+                play_pulse_dial(pi, digits)
+            else:
+                wait(pulse_dial_duration(digits))
         elif command == "RINGBACK" and len(fields) == 3:
             cycles = int(fields[1])
             pause = float(fields[2])

@@ -13,6 +13,7 @@ Audio commands (automatically acquire and release the lease):
   tone FREQUENCY SECONDS
   dialtone [SECONDS]            default: 2
   dtmf NUMBER
+  pulse NUMBER [AUDIBLE|SILENT]
   ringback [CYCLES [PAUSE]]     defaults: 2 cycles, 3 second pause
   v34                         plays handshake, automatically releases lease
 
@@ -21,11 +22,13 @@ Lease testing:
   acquire                     enter interactive mode with a lease acquired
 
 Interactive commands:
-  acquire, release, abort, tone, dialtone, dtmf, ringback, v34, help, quit
+  acquire, release, abort, tone, dialtone, dtmf, pulse, ringback, v34, help, quit
 
 Examples:
   vmodem-soundctl.sh dialtone 2
   vmodem-soundctl.sh dtmf 12345
+  vmodem-soundctl.sh pulse 12345
+  vmodem-soundctl.sh pulse 12345 SILENT
   vmodem-soundctl.sh ringback 2 3
   vmodem-soundctl.sh v34
   vmodem-soundctl.sh acquire
@@ -157,6 +160,12 @@ audio_request() {
     dtmf)
       [[ $# == 1 ]] || { echo 'Usage: dtmf NUMBER' >&2; return 2; }
       message="DTMF $1" ;;
+    pulse)
+      [[ $# == 1 || $# == 2 ]] && [[ "$1" =~ ^[0-9]{1,64}$ ]] || { echo 'Usage: pulse NUMBER [AUDIBLE|SILENT]' >&2; return 2; }
+      local mode=${2:-AUDIBLE}
+      mode=${mode^^}
+      [[ "$mode" == AUDIBLE || "$mode" == SILENT ]] || { echo 'Usage: pulse NUMBER [AUDIBLE|SILENT]' >&2; return 2; }
+      message="PULSE $1 $mode" ;;
     ringback)
       [[ $# -le 2 ]] || { echo 'Usage: ringback [CYCLES [PAUSE]]' >&2; return 2; }
       message="RINGBACK ${1:-2} ${2:-3}" ;;
@@ -192,7 +201,7 @@ interactive() {
       acquire) acquire_lease || true ;;
       release) release_lease RELEASE || true ;;
       abort) release_lease ABORT || true ;;
-      tone|dialtone|dtmf|ringback|v34) audio_request "$action" "${args[@]:1}" || true ;;
+      tone|dialtone|dtmf|pulse|ringback|v34) audio_request "$action" "${args[@]:1}" || true ;;
       *) echo 'Unknown command. Type help.' ;;
     esac
   done
@@ -208,12 +217,13 @@ main() {
       [[ $# == 0 ]] || { usage >&2; return 2; }
       acquire_lease || return $?
       interactive ;;
-    tone|dialtone|dtmf|ringback|v34)
+    tone|dialtone|dtmf|pulse|ringback|v34)
       # Validate arguments before taking a lease.
       local message
       case "$action" in
         tone) [[ $# == 2 ]] || { usage >&2; return 2; } ;;
         dialtone|dtmf) [[ $# -le 1 ]] || { usage >&2; return 2; } ;;
+        pulse) [[ $# == 1 || $# == 2 ]] && [[ "$1" =~ ^[0-9]{1,64}$ ]] && { local mode=${2:-AUDIBLE}; [[ "${mode^^}" == AUDIBLE || "${mode^^}" == SILENT ]]; } || { usage >&2; return 2; } ;;
         ringback) [[ $# -le 2 ]] || { usage >&2; return 2; } ;;
         v34) [[ $# == 0 ]] || { usage >&2; return 2; } ;;
       esac
