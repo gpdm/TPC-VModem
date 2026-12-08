@@ -643,15 +643,15 @@ The services of interest are:
 
 TPC-VModem builds upon the original VMODEM work by Oliver Molini, created between 2020 and 2022.
 
-Thanks also go to Billy Stoughton II for bug fixes and contributions to the original project, and to Hamish for helping test Windows 2000 compatibility.
+Thanks also go to Billy Stoughton II and to Hamish for their contributions to the original Steptail VMODEM project,
 
-An additional thanks goes to Sergey Evstegneiev for implementation the V.34 modem handshake generator.
+An additional thanks goes to Sergey Evstegneiev for the implementation of the V.34 modem handshake generator.
 
 ## License
 
 The original VMODEM implementation is licensed under the Creative Commons Attribution NonCommercial ShareAlike 4.0 International license.
 
-TPC-VModem is distributed under the same license.
+TPC-VModem is distributed under the same [LICENSE](LICENSE).
 
 ## References
 
