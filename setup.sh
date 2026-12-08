@@ -445,9 +445,9 @@ configure_visp() {
 
     chown root:root "${APP_DIR}/etc/lighttpd/lighttpd.conf"
     chmod 644 "${APP_DIR}/etc/lighttpd/lighttpd.conf"
-    chmod a+rx "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/lighttpd" "${APP_DIR}/www"
-    chown -R root:root "${APP_DIR}/www"
-    chmod -R a+rX,go-w "${APP_DIR}/www"
+    chmod a+rx "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/lighttpd" "${APP_DIR}/var/www"
+    chown -R root:root "${APP_DIR}/var/www"
+    chmod -R a+rX,go-w "${APP_DIR}/var/www"
 
     mkdir -p "${SYSTEMD_SYSTEM_DIR}/lighttpd.service.d"
     ln -sfn "${APP_DIR}/etc/systemd/lighttpd.service.d/visp.conf" \

@@ -20,12 +20,30 @@ table ip visp {
         # be permissive for loopback traffic
         ip daddr 100.64.255.0/24 iifname "lo" accept
 
-        # permit only selected protocols 
+        # permit only selected protocols
+
+        # ICMP
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.0/24 ip protocol icmp accept
+
+        ## FTP (+web portal of FTP node)
+        ### ftp control
+        iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.21 tcp dport 21 accept
+        ### passive ftp
+        iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.21 tcp dport 50000-50099 accept
+        ### ftp data
+        iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.21 tcp dport 20 ct state established ct direction reply accept
+        ### http portal to FTP
+        iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.21 tcp dport 80 accept
+
+        # DNS
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr { 100.64.255.53, 100.64.255.153 } udp dport 53 accept
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr { 100.64.255.53, 100.64.255.153 } tcp dport 53 accept
+        # HTTP portal
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.80 tcp dport 80 accept
+ 
+        # HTTP proxy
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.180 tcp dport 7851 accept
+
         # Only redirected subscriber HTTP traffic may reach Squid's intercept port.
         iifname "ppp*" ip saddr 100.64.254.0/24 ip daddr 100.64.255.180 \
             tcp dport 3128 ct status dnat accept
