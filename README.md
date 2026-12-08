@@ -163,7 +163,7 @@ The script clones the project into `/opt/vmodem`, checks dependencies, selects t
 
 See [Sound](#sound) for the audio backend supported on your platform.
 
-Updating an existing installation works the same way: rerunning `setup.sh` performs a `git fetch` into `/opt/vmodem` and refreshes the system integration. Existing configuration is retained.
+Updating an existing installation works the same way: rerunning `setup.sh` performs a `git fetch` into `/opt/vmodem` and refreshes the system integration. Existing configuration and FTP archive content are retained.
 
 Although a plain (that is: you run it manually) `git pull` updates files referenced by existing symlinks, it does not install new dependencies or migrate service aliases.
 Please do use `setup.sh` for updates involving dependencies or system integration. Be aware that setup will restart services and thus interrupt any active modem connections.
@@ -514,6 +514,7 @@ Currently, the following services are registered:
 
 | Address | Service | Description |
 |---------|---------|-------------|
+| 100.64.255.21/32 | FTP server (TCP/21, 20 for active FTP, 50000 to 50099 for passive FTP; HTTP TCP/80) | Provides the public software archive via FTP and HTTP |
 | 100.64.255.53/32 | DNS resolver (UDP+TCP/53) | Regular DNS resolution through the system's upstream resolvers, plus local VISP hostname records |
 | 100.64.255.153/32 | DNS proxy (UDP+TCP/53) | DNS resolution for transparent HTTP proxying |
 | 100.64.255.180/32 | HTTP proxy (TCP/3128 intercepted; explicit port, see below) | Squid forwards HTTP traffic to ProtoWeb parent proxies |
@@ -526,7 +527,7 @@ The local DNS resolver is available to all subscribers, regardless of their tran
 
 The VISP landing page is served by lighttpd at `http://www.visp.test` (or `http://100.64.255.80/`),
 and also supports HTTP/1.0 clients. The web server is managed with the `vmodem-network.service` shared network
-service and is installed on all supported platforms.
+service and is installed on all supported platforms. The website files are located in `/opt/vmodem/var/www/`.
 
 Squid is managed by the shared network service and provides both explicit and transparent HTTP proxying. Historical requests outside the direct-access domains are forwarded to ProtoWeb without requiring public DNS resolution for the historical hostname.
 
@@ -534,6 +535,14 @@ The explicit proxy port needs to be verified against the current configuration (
 
 A local proxy PAC script is provided for automated proxy configuration for browsers supporting this.
 It can be accessed when connected via `www.visp.test/proxy.pac` (or `100.64.255.80/proxy.pac`).
+
+#### Public FTP Archive
+
+The public archive is served by vsftpd at `ftp://ftp.visp.test/` and by lighttpd at `http://ftp.visp.test/` (both on `100.64.255.21`). Both are linked from the VISP landing page.
+
+FTP supports anonymous, read only access in both active and passive mode. HTTP access also supports HTTP/1.0 clients.
+
+Both services share `/opt/vmodem/var/ftp/` as their root directory. Place publicly readable files in the `pub/` subdirectory. No third party software is bundled, and the archive is empty by default. vsftpd is managed by `vmodem-network.service`.
 
 #### Transparent HTTP Proxy
 
@@ -634,6 +643,7 @@ The services of interest are:
 | DNS proxy | vmodem-dns@dnsproxy.service |
 | HTTP proxy | squid.service |
 | Web server | lighttpd.service |
+| FTP server | vsftpd.service |
 | Sound daemon | vmodem-soundd.service |
 | lgpio backend | vmodem-soundd_lgpio.service |
 | pigpio backend | vmodem-soundd_pigpio.service |
