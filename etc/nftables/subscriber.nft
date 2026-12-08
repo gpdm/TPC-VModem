@@ -74,7 +74,7 @@ table ip subscriber {
         # Permit required VISP infrastructure access.
         meta skuid "proxy" ip daddr 100.64.255.153 udp dport 53 accept
         meta skuid "proxy" ip daddr 100.64.255.153 tcp dport 53 accept
-        meta skuid "proxy" ip daddr 100.64.255.80 tcp dport 80 accept
+        meta skuid "proxy" ip daddr { 100.64.255.80, 100.64.255.21 } tcp dport 80 accept
 
         # Protect all local host addresses.
         meta skuid "proxy" fib daddr type local drop
