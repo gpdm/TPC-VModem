@@ -7,7 +7,7 @@
 [Unit]
 Description=TPC-VModem shared network configuration
 Requires=NetworkManager.service
-Wants=squid.service lighttpd.service vmodem-dns@dnsresolver.service vmodem-dns@dnsproxy.service
+Wants=squid.service lighttpd.service vsftpd.service vmodem-dns@dnsresolver.service vmodem-dns@dnsproxy.service
 After=NetworkManager.service
 StopWhenUnneeded=yes
 
