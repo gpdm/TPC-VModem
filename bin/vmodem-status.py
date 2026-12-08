@@ -26,6 +26,7 @@ NETWORK_SERVICES = (
     ('DNS proxy', 'vmodem-dns@dnsproxy.service'),
     ('HTTP proxy', 'squid.service'),
     ('Web server', 'lighttpd.service'),
+    ('FTP server', 'vsftpd.service'),
 )
 SOUND_ALIAS = 'vmodem-soundd.service'
 OPTIONAL_SERVICES = (
