@@ -106,7 +106,6 @@ fetch_project() {
         # Local modifications to tracked files are discarded.
         git -C "${APP_DIR}" fetch origin "$GIT_BRANCH" ||
             fail 'Could not fetch updates.'
-
         git -C "${APP_DIR}" checkout -f -B "$GIT_BRANCH" FETCH_HEAD ||
             fail 'Could not synchronize the working tree.'
 
@@ -151,6 +150,7 @@ check_dependencies() {
                  /usr/lib/cni/host-local:containernetworking-plugins \
                  /usr/sbin/dnsmasq:dnsmasq-base \
                  /usr/sbin/squid:squid /usr/sbin/lighttpd:lighttpd \
+                 /usr/sbin/vsftpd:vsftpd \
                  tc:iproute2 jq:jq wpa_cli:wpasupplicant; do
         program=${entry%%:*}
         package=${entry#*:}
@@ -434,13 +434,16 @@ configure_vmodem() {
 }
 
 configure_visp() {
-    echo '[6/7] Configuring vISP proxy'
+    echo '[6/7] Configuring vISP services'
 
     if systemctl is-active --quiet lighttpd.service; then
         systemctl stop lighttpd.service || fail 'Could not stop the existing lighttpd service.'
     fi
     if systemctl is-active --quiet squid.service; then
         systemctl stop squid.service || fail 'Could not stop the existing Squid service.'
+    fi
+    if systemctl is-active --quiet vsftpd.service; then
+        systemctl stop vsftpd.service || fail 'Could not stop the existing vsftpd service.'
     fi
 
     chown root:root "${APP_DIR}/etc/lighttpd/lighttpd.conf"
@@ -453,6 +456,7 @@ configure_visp() {
     ln -sfn "${APP_DIR}/etc/systemd/lighttpd.service.d/visp.conf" \
         "${SYSTEMD_SYSTEM_DIR}/lighttpd.service.d/visp.conf"
 
+    # squid configuration and service integration
     chown root:root "${APP_DIR}/etc/squid/squid.conf" \
         "${APP_DIR}/etc/systemd/squid.service.d/visp.conf"
     chmod 644 "${APP_DIR}/etc/squid/squid.conf" \
@@ -463,6 +467,20 @@ configure_visp() {
     ln -sfn "${APP_DIR}/etc/systemd/squid.service.d/visp.conf" \
         "${SYSTEMD_SYSTEM_DIR}/squid.service.d/visp.conf"
 
+    # vsftpd configuration and service integration
+    chown root:root "${APP_DIR}/etc/vsftp/vsftpd.conf" \
+        "${APP_DIR}/etc/systemd/vsftpd.service.d/visp.conf"
+    chmod 644 "${APP_DIR}/etc/vsftp/vsftpd.conf" \
+        "${APP_DIR}/etc/systemd/vsftpd.service.d/visp.conf"
+
+    mkdir -p "${APP_DIR}/var/ftp/pub"
+    chown root:root "${APP_DIR}/var" "${APP_DIR}/var/ftp" "${APP_DIR}/var/ftp/pub"
+    chmod 755 "${APP_DIR}/var" "${APP_DIR}/var/ftp" "${APP_DIR}/var/ftp/pub"
+
+    mkdir -p "${SYSTEMD_SYSTEM_DIR}/vsftpd.service.d"
+    ln -sfn "${APP_DIR}/etc/systemd/vsftpd.service.d/visp.conf" \
+        "${SYSTEMD_SYSTEM_DIR}/vsftpd.service.d/visp.conf"        
+
     if systemctl is-enabled --quiet lighttpd.service 2>/dev/null; then
         systemctl disable lighttpd.service ||
             fail 'Could not disable independent lighttpd startup.'
@@ -471,12 +489,17 @@ configure_visp() {
         systemctl disable squid.service ||
             fail 'Could not disable independent Squid startup.'
     fi
+    if systemctl is-enabled --quiet vsftpd.service 2>/dev/null; then
+        systemctl disable vsftpd.service ||
+            fail 'Could not disable independent vsftpd startup.'
+    fi
     systemctl daemon-reload
     if systemctl is-active --quiet vmodem-network.service; then
-        systemctl start squid.service || fail 'Could not start Squid for the active vISP network.'
-        systemctl start lighttpd.service || fail 'Could not start lighttpd for the active vISP network.'
+        # Apply the updated VISP addresses and firewall before starting services.
+        # Existing adapters can be unplugged and reconnected after the upgrade.
+        systemctl restart vmodem-network.service || fail 'Could not restart the vISP network.'
     fi
-    echo 'vISP Squid proxy configured'
+    echo 'vISP services configured'
 }
 
 activate_virtual_modems() {
