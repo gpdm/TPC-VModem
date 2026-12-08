@@ -55,7 +55,7 @@ DTMF_TIME = 0.12
 
 # NOTE: other countries had different pulse timings for rotary dialing$
 # I might implement those as well at some point, or maybe never, who knows.
-# Refs: https://www.itu.int/rec/dologin_pub.asp?id=T-REC-I.572-200003-I!!PDF-E&lang=f&type=items&utm_source=chatgpt.com#page=69
+# Refs: https://www.itu.int/rec/dologin_pub.asp?id=T-REC-I.572-200003-I!!PDF-E&lang=f&type=items#page=69
 # Right now, it's very simple: use US or OTHER pulse profile.
 PULSE_BREAK_US = 60000
 PULSE_MAKE_US = 40000

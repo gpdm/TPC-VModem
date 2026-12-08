@@ -1,31 +1,44 @@
-# TPC-VModem
+# TPC-VModem 2.0
 
-TPC-VModem is a virtual Hayes compatible modem implementation intended to run on a Raspberry Pi and provide dial up style connectivity to retro computers over a serial connection.
+TPC-VModem 2.0 is a virtual Hayes compatible modem implementation intended to run on a Raspberry Pi and provide dial up style connectivity to retro computers over a serial connection.
 
-This project was inspired by the excellent [Virtual Modem guide by Steptail](https://www.steptail.com/guides:virtual_modem) and builds on the original scripts, extending their functionality a bit.
+This project was inspired by the excellent [Virtual Modem guide by Steptail](https://www.steptail.com/guides:virtual_modem) and builds on the original scripts.
 
 The original implementation provides a simple and clever way to accept Hayes commands, map dialed numbers to scripts, and hand a connection over to `pppd`.
 
-TPC-VModem takes that idea further.
+With [TPC-VModem 1.7.2](https://github.com/gpdm/TPC-VModem/tree/v1), the goal was not only to make the connection work, but to make it feel a little more like using a real modem, that is *with sound*!
 
-The goal is not only to make the connection work, but to make it feel a little more like using a real modem, that is *with sound*!
+Version 2.0 takes that idea considerably further.
 
-And what's more fun than a Raspberry Pi emulating one modem?
+Because what's more fun than a Raspberry Pi emulating one modem?
 Right, *a Raspberry Pi emulating many modems*!
 
 And what is even more fun than that?
+
 When it brings along an entire virtual ISP!
+
+For less powerful systems, such as the original Raspberry Pi, or for those who simply want a standalone virtual modem without all the additional bells and whistles, version 1.7.2 remains available.
 
 ## Changes From Original VModem
 
-* Added dial tone, DTMF, ringback and a V.34 handshake.
-* Added a central audio daemon, including PPP line noise based on the recorded data stream.
-* Added dynamic USB serial adapter handling and multiple modem instances via udev and systemd.
-* Added per port modem configuration, CNI address allocation and PPP traffic shaping.
+* Added realistic modem sound emulation, including dial tone, DTMF dialling, ringback and modem handshakes.
+* installer support
+
+## What's New in Version 2.0
+
+* Added support for Raspberry Pi OS based on Debian 13 (Trixie).
+* Introduced a central audio daemon, including PPP line noise based on the recorded data stream.
+    * Added support for both `pigpiod` (Debian 12) and `lgpio` (Debian 12 and 13).
+    * Extended modem sound emulation to support pulse dialling.
+* Added dynamic USB serial adapter hotplug handling and multiple modem instances via udev and systemd.
 * Separated the serial DTE baud rate from the emulated modem connection speed, including asymmetric upstream and downstream rates.
-* Added `setup.sh` to install the dependencies and system services.
-* Kept the original number based script routing, however enforces `ppp.sh` as the default in absence of a more specific script.
-* Include a virtual ISP infrastructure, e.g. to add a transparent HTTP proxy, or a BBS server.
+* Added individual modem configuration for each serial port.
+* Introduced dynamic PPP address allocation using CNI.
+* Added PPP traffic shaping and *experimental* latency and jitter simulation.
+* Added support for hybrid analogue and ISDN modem emulation, inspired by the ZyXEL Omni.Net LCD Plus and Elite 2864i modem/TA hybrids.
+* Introduced a virtual ISP infrastructure with DNS, HTTP proxy, web and FTP services.
+* Added an interactive CLI configuration menu.
+* Added a CLI status utility for service inspection.
 
 ## Required Hardware
 
@@ -531,8 +544,7 @@ service and is installed on all supported platforms. The website files are locat
 
 Squid is managed by the shared network service and provides both explicit and transparent HTTP proxying. Historical requests outside the direct-access domains are forwarded to ProtoWeb without requiring public DNS resolution for the historical hostname.
 
-The explicit proxy port needs to be verified against the current configuration (the previous documentation listed both TCP/80 and TCP/7851).
-
+The explicit HTTP proxy listens on TCP port 7851.
 A local proxy PAC script is provided for automated proxy configuration for browsers supporting this.
 It can be accessed when connected via `www.visp.test/proxy.pac` (or `100.64.255.80/proxy.pac`).
 
