@@ -555,8 +555,6 @@ emit_fx_dialup () {
     fi
 
     if (( status == 0 )); then
-        [[ "$resultverbose" == 1 ]] && sendtty "RINGING\n"
-
         soundd_command "RINGBACK $ringback_cycles $ringback_pause $ring_mode" || status=$?
         if (( status == 0 )); then
             # NOTE: this is already prepared for GH Issue #7
