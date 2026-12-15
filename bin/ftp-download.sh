@@ -10,7 +10,9 @@ PUB_DIR=/opt/vmodem/var/ftp/pub
 SOURCES_FILE="$CONFIG_DIR/sources.conf"
 FILES_FILE="$CONFIG_DIR/files.conf"
 REFRESH=no
+UPDATE_CHECKSUMS=no
 TMP_FILE=
+TMP_CONFIG=
 
 declare -A URLS DIGESTS FILES
 DESTINATIONS=()
@@ -22,25 +24,31 @@ die () {
 
 usage () {
   cat <<'USAGE'
-Usage: ftp-download [--refresh | --no-refresh]
+Usage: ftp-download [--refresh | --no-refresh] [--update-checksums]
        ftp-download --help
 
   --refresh      Download all mapped files again.
   --no-refresh   Reuse verified files; download missing or invalid ones (default).
+  --update-checksums  Download and pin sources marked CHECKSUM_REQUIRED.
+                      Existing checksum pins are never changed.
 USAGE
 }
 
 parse_args () {
-  case "$#" in
-    0) ;;
-    1) case "$1" in
-         --refresh) REFRESH=yes ;;
-         --no-refresh) REFRESH=no ;;
-         -h|--help) usage; exit 0 ;;
-         *) die "unknown option: $1" ;;
-       esac ;;
-    *) die 'expected at most one option' ;;
-  esac
+  local refresh_option=
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --refresh|--no-refresh)
+        [ -z "$refresh_option" ] || die 'conflicting refresh options'
+        refresh_option="$1"
+        if [[ "$1" == --refresh ]]; then REFRESH=yes; else REFRESH=no; fi
+        ;;
+      --update-checksums) UPDATE_CHECKSUMS=yes ;;
+      -h|--help) usage; exit 0 ;;
+      *) die "unknown option: $1" ;;
+    esac
+    shift
+  done
 }
 
 # Read the same six-column source format used by TPC-mwbrowser.
@@ -56,7 +64,7 @@ load_sources () {
     [[ "$id" =~ ^[a-z][a-z0-9_]*$ ]] || die "invalid component ID: $id"
     [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "invalid filename: $name"
     case "$url" in https://*|http://*|ftp://*) ;; *) die "invalid URL for $id" ;; esac
-    [[ "$digest" =~ ^[0-9a-f]{64}$ || "$digest" =~ ^sha1:[0-9a-f]{40}$ ]] || die "invalid checksum for $id"
+    [[ "$digest" =~ ^[0-9a-f]{64}$ || "$digest" =~ ^sha1:[0-9a-f]{40}$ || "$digest" == CHECKSUM_REQUIRED ]] || die "invalid checksum for $id"
     [[ ! ${URLS[$id]+set} ]] || die "duplicate component: $id"
     URLS[$id]="$url"
     DIGESTS[$id]="$digest"
@@ -94,9 +102,37 @@ check_digest () {
   [[ "${actual%% *}" == "$digest" ]]
 }
 
+# Save a new SHA256 pin without changing existing pins or other source rows.
+update_checksum () {
+  local id="$1" digest="$2"
+  TMP_CONFIG="$(mktemp "$CONFIG_DIR/.sources.XXXXXX")" || return 1
+  awk -F '|' -v OFS='|' -v id="$id" -v digest="$digest" '
+    $1 == id && $4 == "CHECKSUM_REQUIRED" { $4 = digest; changed++ }
+    { print }
+    END { if (changed != 1) exit 1 }
+  ' "$SOURCES_FILE" > "$TMP_CONFIG" || return 1
+  chmod --reference="$SOURCES_FILE" "$TMP_CONFIG" || return 1
+  chown --reference="$SOURCES_FILE" "$TMP_CONFIG" || return 1
+  mv -fT -- "$TMP_CONFIG" "$SOURCES_FILE" || return 1
+  TMP_CONFIG=
+  DIGESTS[$id]="$digest"
+}
+
+# Reject obvious error pages before pinning new ZIP or EXE downloads.
+check_new_file () {
+  local file="$1" name="$2" magic
+  [ -s "$file" ] || return 1
+  magic="$(od -An -tx1 -N4 "$file" | tr -d ' \n')" || return 1
+  case "${name,,}" in
+    *.zip) [[ "$magic" == 504b0304 || "$magic" == 504b0506 || "$magic" == 504b0708 ]] ;;
+    *.exe) [[ "$magic" == 4d5a* || "$magic" == 5a4d* ]] ;;
+    *) return 0 ;;
+  esac
+}
+
 # Download beside the destination, verify, then publish by atomic rename.
 fetch () {
-  local file="$1" id="$2" dst="$PUB_DIR/$1" dir
+  local file="$1" id="$2" dst="$PUB_DIR/$1" dir digest actual
   dir="$(dirname -- "$dst")"
   [[ "$(realpath -m -- "$dst")" == "$PUB_DIR/"* ]] || die "destination outside pub: $file"
   [[ ! -L "$dst" ]] || die "destination is a symbolic link: $file"
@@ -104,7 +140,13 @@ fetch () {
     die "destination is not a regular file: $file"
   fi
 
-  if [[ "$REFRESH" == no && -f "$dst" ]]; then
+  digest="${DIGESTS[$id]}"
+  if [[ "$digest" == CHECKSUM_REQUIRED && "$UPDATE_CHECKSUMS" == no ]]; then
+    echo "skip  : $file (checksum required; use --update-checksums)" >&2
+    return 2
+  fi
+
+  if [[ "$digest" != CHECKSUM_REQUIRED && "$REFRESH" == no && -f "$dst" ]]; then
     if check_digest "$dst" "${DIGESTS[$id]}"; then
       echo "skip  : $file (checksum OK)"
       return
@@ -112,13 +154,21 @@ fetch () {
     echo "retry : $file (invalid or outdated)"
   fi
 
-  mkdir -p -- "$dir"
-  TMP_FILE="$(mktemp "$dir/.download.XXXXXX")"
+  mkdir -p -- "$dir" || return 1
+  TMP_FILE="$(mktemp "$dir/.download.XXXXXX")" || return 1
   echo "fetch : ${URLS[$id]}"
-  curl -fsSL --retry 2 --proto '=http,https,ftp' --proto-redir '=http,https,ftp' -o "$TMP_FILE" "${URLS[$id]}" || die "download failed: $file"
-  check_digest "$TMP_FILE" "${DIGESTS[$id]}" || die "checksum mismatch: $file"
-  chmod 644 -- "$TMP_FILE"
-  mv -fT -- "$TMP_FILE" "$dst"
+  curl -fsSL --retry 2 --proto '=http,https,ftp' --proto-redir '=http,https,ftp' -o "$TMP_FILE" "${URLS[$id]}" || { echo "ERROR: download failed: $file" >&2; return 1; }
+  if [[ "$digest" == CHECKSUM_REQUIRED ]]; then
+    check_new_file "$TMP_FILE" "$file" || { echo "ERROR: unexpected file format or empty download: $file" >&2; return 1; }
+    actual="$(sha256sum < "$TMP_FILE")" || return 1
+    digest="${actual%% *}"
+    update_checksum "$id" "$digest" || { echo "ERROR: cannot save checksum for $id" >&2; return 1; }
+    echo "pin   : $id ($digest)"
+  else
+    check_digest "$TMP_FILE" "$digest" || { echo "ERROR: checksum mismatch: $file" >&2; return 1; }
+  fi
+  chmod 644 -- "$TMP_FILE" || return 1
+  mv -fT -- "$TMP_FILE" "$dst" || return 1
   TMP_FILE=
   echo "saved : $file (checksum OK)"
 }
@@ -126,13 +176,18 @@ fetch () {
 cleanup () {
   if [[ -n "$TMP_FILE" ]]; then
     rm -f -- "$TMP_FILE"
+    TMP_FILE=
+  fi
+  if [[ -n "$TMP_CONFIG" ]]; then
+    rm -f -- "$TMP_CONFIG"
+    TMP_CONFIG=
   fi
 }
 
 main () {
-  local tool file
+  local tool file status failed=0 pending=0
   parse_args "$@"
-  for tool in curl sha256sum sha1sum realpath mktemp; do
+  for tool in curl sha256sum sha1sum realpath mktemp awk od tr; do
     command -v "$tool" >/dev/null || die "required tool missing: $tool"
   done
   load_sources
@@ -143,9 +198,21 @@ main () {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   for file in "${DESTINATIONS[@]}"; do
-    fetch "$file" "${FILES[$file]}"
+    if fetch "$file" "${FILES[$file]}"; then
+      continue
+    else
+      status=$?
+      cleanup
+      if [[ "$status" == 2 ]]; then
+        pending=$((pending + 1))
+      else
+        failed=$((failed + 1))
+        [[ "$UPDATE_CHECKSUMS" == yes ]] || exit 1
+      fi
+    fi
   done
-  echo 'FTP repository update complete.'
+  echo "FTP repository update complete: $failed failed, $pending pending."
+  [[ "$failed" == 0 && "$pending" == 0 ]]
 }
 
 main "$@"
