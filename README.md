@@ -663,6 +663,31 @@ The services of interest are:
 | pigpio backend | vmodem-soundd_pigpio.service |
 | pigpiod | pigpiod.service |
 
+
+## Known Issues
+
+### LSPPP 1.0 (2003)
+
+By default, TPC-VModem uses LCP Echo Requests and LCP Echo Replies to monitor whether the remote PPP client is still online. Together with RTS-based link detection, this provides reliable connection monitoring.
+
+The original LSPPP 1.0, which is included in the GPL releases of Arachne 1.9x, and other projects, has two bugs in its LCP Echo handling:
+
+* Echo Replies contain an incorrect Magic Number.
+* Echo Requests remain unanswered while other packet driver applications (e.g. microweb, mTCP, etc) are running.
+
+This has been toroughly investigated in https://github.com/gpdm/TPC-VModem/issues/11
+and https://github.com/gpdm/LSPPP/issues/1.
+
+Both issues can cause TPC-VModem to prematurely terminate an otherwise working PPP connection because of the missed out LCP echo replies.
+
+When using the original LSPPP together with TPC-VMode, use the `vmodem-config.sh` utility to disable LCP Echo Timeouts,
+either globally, or per-port.
+
+* Set **LCP Echo Timeouts** to `0` (recommended).
+
+Alternatively, replace the original LSPPP 1.0 with my [patched version 1.0.1 of LSPPP](https://github.com/gpdm/LSPPP), which fixes both issues and allows reliable LCP Echo monitoring without changing the default TPC-VModem configuration.
+
+
 ## Acknowledgements
 
 TPC-VModem builds upon the original VMODEM work by Oliver Molini, created between 2020 and 2022.
