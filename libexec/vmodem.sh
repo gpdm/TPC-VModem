@@ -631,6 +631,7 @@ systeminfo () {
   sendtty "* LCP echo interval: $lcp_echo_interval seconds\n"
   sendtty "* LCP echo failures: $lcp_echo_failure\n"
   sendtty "* Simulated Line Jitter (experimental): $([[ "$option_linejitter" == 1 ]] && echo Enabled || echo Disabled)\n"
+  sendtty "* VJ compression: $([[ "$option_novj" == 1 ]] && echo Disabled || echo Negotiated)\n"
 }
 
 
@@ -889,6 +890,7 @@ while true; do
             option_linejitter="$option_linejitter" \
             option_modem_control="$option_modem_control" \
             option_debug="$option_debug" \
+            option_novj="$option_novj" \
             option_tcstatus="$option_tcstatus" \
             tc_status_interval="$tc_status_interval" \
             lcp_echo_interval="$lcp_echo_interval" \

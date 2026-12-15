@@ -125,8 +125,10 @@ sendtty  "PPP>"
 # Optional PPP parameters, empty values add no pppd argument.
 pppd_proxyarp=
 pppd_debug=
+pppd_novj=
 [[ "${option_proxyarp:-0}" == 1 ]] && pppd_proxyarp=proxyarp
 [[ "${option_debug:-0}" == 1 ]] && pppd_debug=debug
+[[ "${option_novj:-0}" == 1 ]] && pppd_novj=novj
 
 # Advertise the vISP DNS service for this session. The DNS services are
 # mandatory infrastructure components; their availability is managed by
@@ -179,8 +181,8 @@ fi
 
 # Run PPP daemon and establish a link.
 pppd noauth nodetach "$pppd_modem_control" lock \
-  noipv6 \
-  $pppd_proxyarp $pppd_debug \
+  $pppd_debug \
+  noipv6 $pppd_proxyarp $pppd_novj \
   lcp-echo-interval "$lcp_echo_interval" lcp-echo-failure "$lcp_echo_failure" \
   ms-dns "$session_dns_primary" ms-dns "$session_dns_secondary" \
   "100.64.254.1:$remote_ip" \

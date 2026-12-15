@@ -410,6 +410,7 @@ Global LCP, PPP & IP defaults
 9. Subscriber Isolation : 1
 10. Subscriber LAN Access : 0
 11. Simulated Line Jitter (experimental) : 0
+12. Disable VJ Compression : 0
 0. Save and return
 
 Enter your selection:
@@ -428,6 +429,7 @@ Enter your selection:
 | Subscriber Isolation | Permits or Denies (default) communication between PPP clients. |
 | Subscriber LAN Access | Global only. `0` denies access to RFC 1918 networks (default), `1` permits it. `2` is reserved for future custom policies. |
 | Simulated Line Jitter (experimental) | Adds artificial packet latencyin each direction to simulate effects of telephone line jitter. `0` disables it (default), `1` enables it. |
+| Disable VJ Compression | Disables Van Jacobson TCP/IP header compression with the `pppd` option `novj`. `0` allows normal negotiation (default), `1` disables it. Can be configured globally or per port. |
 
 ## Overall Architecture
 
