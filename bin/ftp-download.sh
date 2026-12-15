@@ -24,13 +24,13 @@ die () {
 
 usage () {
   cat <<'USAGE'
-Usage: ftp-download [--refresh | --no-refresh] [--update-checksums]
-       ftp-download --help
+Usage: ftp-download.sh [--refresh | --no-refresh] [--update-checksums]
+       ftp-download.sh --help
 
   --refresh      Download all mapped files again.
   --no-refresh   Reuse verified files; download missing or invalid ones (default).
-  --update-checksums  Download and pin sources marked CHECKSUM_REQUIRED.
-                      Existing checksum pins are never changed.
+  --update-checksums  Recalculate SHA256 pins for freshly downloaded files.
+                      Combine with --refresh to recalculate all pins.
 USAGE
 }
 
@@ -102,12 +102,12 @@ check_digest () {
   [[ "${actual%% *}" == "$digest" ]]
 }
 
-# Save a new SHA256 pin without changing existing pins or other source rows.
+# Save a SHA256 pin for the selected source, preserving other source rows.
 update_checksum () {
   local id="$1" digest="$2"
   TMP_CONFIG="$(mktemp "$CONFIG_DIR/.sources.XXXXXX")" || return 1
   awk -F '|' -v OFS='|' -v id="$id" -v digest="$digest" '
-    $1 == id && $4 == "CHECKSUM_REQUIRED" { $4 = digest; changed++ }
+    $1 == id { $4 = digest; changed++ }
     { print }
     END { if (changed != 1) exit 1 }
   ' "$SOURCES_FILE" > "$TMP_CONFIG" || return 1
@@ -118,7 +118,7 @@ update_checksum () {
   DIGESTS[$id]="$digest"
 }
 
-# Reject obvious error pages before pinning new ZIP or EXE downloads.
+# Reject empty downloads and obvious invalid ZIP or EXE files.
 check_new_file () {
   local file="$1" name="$2" magic
   [ -s "$file" ] || return 1
@@ -158,16 +158,23 @@ fetch () {
   TMP_FILE="$(mktemp "$dir/.download.XXXXXX")" || return 1
   echo "fetch : ${URLS[$id]}"
   curl -fsSL --retry 2 --proto '=http,https,ftp' --proto-redir '=http,https,ftp' -o "$TMP_FILE" "${URLS[$id]}" || { echo "ERROR: download failed: $file" >&2; return 1; }
-  if [[ "$digest" == CHECKSUM_REQUIRED ]]; then
-    check_new_file "$TMP_FILE" "$file" || { echo "ERROR: unexpected file format or empty download: $file" >&2; return 1; }
+  check_new_file "$TMP_FILE" "$file" || { echo "ERROR: unexpected file format or empty download: $file" >&2; return 1; }
+  chmod 644 -- "$TMP_FILE" || return 1
+
+  if [[ "$UPDATE_CHECKSUMS" == yes ]]; then
     actual="$(sha256sum < "$TMP_FILE")" || return 1
-    digest="${actual%% *}"
-    update_checksum "$id" "$digest" || { echo "ERROR: cannot save checksum for $id" >&2; return 1; }
-    echo "pin   : $id ($digest)"
+    actual="${actual%% *}"
+    if [[ "$actual" != "$digest" ]]; then
+      update_checksum "$id" "$actual" || { echo "ERROR: cannot save checksum for $id" >&2; return 1; }
+      if [[ "$digest" == CHECKSUM_REQUIRED ]]; then
+        echo "pin   : $id ($actual)"
+      else
+        echo "update: $id ($digest -> $actual)"
+      fi
+    fi
   else
     check_digest "$TMP_FILE" "$digest" || { echo "ERROR: checksum mismatch: $file" >&2; return 1; }
   fi
-  chmod 644 -- "$TMP_FILE" || return 1
   mv -fT -- "$TMP_FILE" "$dst" || return 1
   TMP_FILE=
   echo "saved : $file (checksum OK)"
