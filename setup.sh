@@ -462,8 +462,7 @@ configure_visp() {
     chmod 644 "${APP_DIR}/etc/squid/squid.conf" \
         "${APP_DIR}/etc/systemd/squid.service.d/visp.conf"
     chmod a+rx "${APP_DIR}" "${APP_DIR}/etc" "${APP_DIR}/etc/squid"
-    mkdir -p /etc/squid "${SYSTEMD_SYSTEM_DIR}/squid.service.d"
-    ln -sfn "${APP_DIR}/etc/squid/squid.conf" /etc/squid/squid.conf
+    mkdir -p "${SYSTEMD_SYSTEM_DIR}/squid.service.d"
     ln -sfn "${APP_DIR}/etc/systemd/squid.service.d/visp.conf" \
         "${SYSTEMD_SYSTEM_DIR}/squid.service.d/visp.conf"
 
